@@ -30,7 +30,7 @@ export class PgSlotRepository implements ISlotRepository {
       `SELECT date::text AS date, to_char(start_time, 'HH24:MI') AS start_time
        FROM slots
        WHERE shop_id = $1 AND date = ANY($2::date[])
-         AND source IN ('scraper','owner') AND (${AVAILABLE})
+         AND source IN ('scraper','owner') AND catalog_slot_is_fresh(shop_id,source,verified_at) AND (${AVAILABLE})
        ORDER BY date, start_time`,
       [shopId, dates],
     );
@@ -56,7 +56,7 @@ export class PgSlotRepository implements ISlotRepository {
        FROM slots
        WHERE date = ANY($1::date[])
          AND start_time = ANY($2::time[])
-         AND source IN ('scraper','owner') AND (${AVAILABLE})`,
+         AND source IN ('scraper','owner') AND catalog_slot_is_fresh(shop_id,source,verified_at) AND (${AVAILABLE})`,
       [query.dates, dbTimes],
     );
     if (!slotRows.length) { await this.cache.set(key, [], SEARCH_TTL); return []; }
@@ -104,7 +104,7 @@ export class PgSlotRepository implements ISlotRepository {
     const { rows } = await this.rds.query(
       `SELECT DISTINCT shop_id FROM slots
        WHERE date = $1::date AND start_time >= $2::time
-         AND source IN ('scraper','owner') AND (${AVAILABLE})`,
+         AND source IN ('scraper','owner') AND catalog_slot_is_fresh(shop_id,source,verified_at) AND (${AVAILABLE})`,
       [date, at],
     );
     return rows.map(r => r.shop_id as string).filter(id => !isExcludedShop(id));
@@ -161,11 +161,11 @@ export class PgSlotRepository implements ISlotRepository {
         const params: unknown[] = [];
         batch.forEach((s, j) => {
           const b = j * 3;
-          vals.push(`($${b + 1}, $${b + 2}, $${b + 3}, 'scraper', 'waiting')`);
+          vals.push(`($${b + 1}, $${b + 2}, $${b + 3}, 'scraper', 'waiting', now())`);
           params.push(s.shopId, s.date, `${s.startTime}:00`);
         });
         await client.query(
-          `INSERT INTO slots (shop_id, date, start_time, source, status) VALUES ${vals.join(',')}`,
+          `INSERT INTO slots (shop_id, date, start_time, source, status, verified_at) VALUES ${vals.join(',')}`,
           params,
         );
         inserted += batch.length;

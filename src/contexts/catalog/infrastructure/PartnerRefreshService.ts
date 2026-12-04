@@ -85,6 +85,8 @@ export class PartnerRefreshService {
             SELECT $1, r.date::date, r."startTime"::time, 'scraper', 'waiting'
             FROM jsonb_to_recordset($2::jsonb) AS r(date text,"startTime" text)`, [id, JSON.stringify(added.slice(i, i + 500))]);
         }
+        await client.query(`UPDATE slots SET verified_at=$4::timestamptz WHERE shop_id=$1 AND source='scraper'
+          AND date BETWEEN $2::date AND $3::date`, [id,startDate,endDate,observedAt]);
         for (const slot of clean) {
           if (lastObserved && dates.has(slot.date) && !keys.has(`${slot.date}|${slot.startTime}`)) newSlots.push({ shopId: id, ...slot });
         }

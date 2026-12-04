@@ -10,6 +10,8 @@ export class ShopInternalController {
 
   sourceBackoff = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
+      const source = String((req.method === 'POST' ? req.body?.source : req.query.source) ?? 'place');
+      if (!['place', 'booking'].includes(source)) { res.status(400).json({code:'VALIDATION_ERROR'}); return; }
       let status: number | undefined;
       let seconds: number | undefined;
       if (req.method === 'POST') {
@@ -20,7 +22,7 @@ export class ShopInternalController {
           res.status(400).json({code:'VALIDATION_ERROR'}); return;
         }
       }
-      res.set('Cache-Control', 'private, no-store').json(await this.svc.sourceBackoff(status, seconds));
+      res.set('Cache-Control', 'private, no-store').json(await this.svc.sourceBackoff(status, seconds, source));
     } catch (e) { next(e); }
   };
 

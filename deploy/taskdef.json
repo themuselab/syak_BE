@@ -19,6 +19,10 @@
           "value": "syak-marketing-816290781954"
         },
         {
+          "name": "S3_PUBLIC_CDN_BASE_URL",
+          "value": "https://images.themuselab.kr"
+        },
+        {
           "name": "PORT",
           "value": "3000"
         },

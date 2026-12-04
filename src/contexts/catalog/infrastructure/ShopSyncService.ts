@@ -10,12 +10,12 @@ import { isNonSalonSourceCategory } from '../../../shared/catalog-source-categor
 export class ShopSyncService {
   constructor(private readonly rds: Pool) {}
 
-  async sourceBackoff(status?: number, retryAfterSeconds?: number): Promise<Record<string, unknown>> {
+  async sourceBackoff(status?: number, retryAfterSeconds?: number, source = 'place'): Promise<Record<string, unknown>> {
     if (status !== undefined) {
-      await this.rds.query("SELECT public.catalog_report_source_limit('naver',$1,$2)", [status,retryAfterSeconds ?? null]);
+      await this.rds.query("SELECT public.catalog_report_source_limit($1,$2,$3)", [source,status,retryAfterSeconds ?? null]);
     }
     const { rows } = await this.rds.query(`SELECT CASE WHEN isfinite(until_at) THEN until_at END AS "untilAt",
-      manual_hold AS "manualHold",reason FROM public.catalog_source_backoff WHERE source='naver'`);
+      manual_hold AS "manualHold",reason, updated_at AS "updatedAt" FROM public.catalog_source_backoff WHERE source=$1`, [source]);
     if (!rows.length) throw new Error('Missing Naver source backoff state');
     return rows[0];
   }
@@ -302,7 +302,7 @@ export class ShopSyncService {
       `WITH open AS (
          SELECT DISTINCT shop_id FROM slots
          WHERE date = $1::date AND start_time >= $2::time
-           AND source IN ('scraper','owner') AND (status IS NULL OR status NOT IN ('reserved','expired'))
+           AND source IN ('scraper','owner') AND catalog_slot_is_fresh(shop_id,source,verified_at) AND (status IS NULL OR status NOT IN ('reserved','expired'))
        ),
        upd AS (
          UPDATE shops s

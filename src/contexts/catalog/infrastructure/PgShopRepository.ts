@@ -12,7 +12,7 @@ const DETAIL_TTL = 600;
 // 목록도 포트폴리오(갤러리) 썸네일과 한 줄 소개를 쓴다 — detail jsonb에서 필요한 두 키만 뽑는다.
 // detail 전체를 내리면 목록 60건에 메뉴·리뷰까지 실려 응답이 수십 배로 커진다.
 const SUMMARY_COLS =
-  "id, name, gu, min_price, price_tier, categories, today_open, slot_summary, event_desc, event_price, is_partner, lat, lng, representative_image, review_count, detail->>'introduction' AS introduction, detail->'images'->'gallery' AS gallery, detail->>'roadAddress' AS road_address, detail->'reviews'->0->>'body' AS preview_review";
+  "id, name, gu, min_price, price_tier, categories, (today_open AND EXISTS(SELECT 1 FROM slots fresh_slot WHERE fresh_slot.shop_id=shops.id AND catalog_slot_is_fresh(fresh_slot.shop_id,fresh_slot.source,fresh_slot.verified_at) AND (fresh_slot.status IS NULL OR fresh_slot.status NOT IN ('reserved','expired')))) AS today_open, CASE WHEN EXISTS(SELECT 1 FROM slots fresh_slot WHERE fresh_slot.shop_id=shops.id AND catalog_slot_is_fresh(fresh_slot.shop_id,fresh_slot.source,fresh_slot.verified_at) AND (fresh_slot.status IS NULL OR fresh_slot.status NOT IN ('reserved','expired'))) THEN slot_summary ELSE '[]'::jsonb END AS slot_summary, event_desc, event_price, is_partner, lat, lng, representative_image, review_count, detail->>'introduction' AS introduction, detail->'images'->'gallery' AS gallery, detail->>'roadAddress' AS road_address, detail->'reviews'->0->>'body' AS preview_review";
 
 // 목록 카드에 가로로 늘어놓는 작업 사진 수. 더 보려면 상세로 들어간다.
 const LIST_GALLERY_LIMIT = 3;
@@ -44,7 +44,7 @@ export class PgShopRepository implements IShopRepository {
     let slotShopIds: string[] | null = null;
     if (filter.slotDate || filter.availableWithinDays) {
       const p: unknown[] = [];
-      let where = "source IN ('scraper','owner') AND (status IS NULL OR status NOT IN ('reserved','expired'))";
+      let where = "source IN ('scraper','owner') AND catalog_slot_is_fresh(shop_id,source,verified_at) AND (status IS NULL OR status NOT IN ('reserved','expired'))";
       if (filter.slotDate) {
         p.push(filter.slotDate); where += ` AND date = $${p.length}::date`;
         if (filter.slotTime) { p.push(`${filter.slotTime}:00`); where += ` AND start_time = $${p.length}::time`; }

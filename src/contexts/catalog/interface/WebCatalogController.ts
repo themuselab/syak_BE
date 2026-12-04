@@ -34,9 +34,9 @@ function completeDetail(row: Record<string, unknown>): Record<string, unknown> {
  * (웹의 매핑 코드는 변경 없이 fetch 대상만 교체)
  */
 const SUMMARY_COLS =
-  'id, name, category, categories, gu, lat, lng, representative_image, review_count, price_tier, min_price, first_visit_deal, has_event, reservable, services, event_desc, event_price, is_partner, pilot_coupon, today_open';
-const PIN_COLS = 'id, name, category, gu, lat, lng, event_desc, event_price, is_partner, today_open';
-const DETAIL_COLS = 'detail, services, event_desc, event_price, biz_id, biz_type, is_partner, pilot_coupon, pilot_hours, today_open';
+  `id, name, category, categories, gu, lat, lng, representative_image, review_count, price_tier, min_price, first_visit_deal, has_event, reservable, services, event_desc, event_price, is_partner, pilot_coupon, (today_open AND EXISTS(SELECT 1 FROM slots fresh_slot WHERE fresh_slot.shop_id=shops.id AND catalog_slot_is_fresh(fresh_slot.shop_id,fresh_slot.source,fresh_slot.verified_at) AND (fresh_slot.status IS NULL OR fresh_slot.status NOT IN ('reserved','expired')))) AS today_open`;
+const PIN_COLS = `id, name, category, gu, lat, lng, event_desc, event_price, is_partner, (today_open AND EXISTS(SELECT 1 FROM slots fresh_slot WHERE fresh_slot.shop_id=shops.id AND catalog_slot_is_fresh(fresh_slot.shop_id,fresh_slot.source,fresh_slot.verified_at) AND (fresh_slot.status IS NULL OR fresh_slot.status NOT IN ('reserved','expired')))) AS today_open`;
+const DETAIL_COLS = `detail, services, event_desc, event_price, biz_id, biz_type, is_partner, pilot_coupon, pilot_hours, (today_open AND EXISTS(SELECT 1 FROM slots fresh_slot WHERE fresh_slot.shop_id=shops.id AND catalog_slot_is_fresh(fresh_slot.shop_id,fresh_slot.source,fresh_slot.verified_at) AND (fresh_slot.status IS NULL OR fresh_slot.status NOT IN ('reserved','expired')))) AS today_open`;
 
 const num = (v: unknown, d: number) => { const n = Number(v); return Number.isFinite(n) ? n : d; };
 
@@ -162,7 +162,7 @@ export class WebCatalogController {
       const { rows } = await this.rds.query(
         `SELECT DISTINCT shop_id FROM slots
          WHERE date = $1::date AND start_time >= $2::time AND start_time < $3::time
-           AND source IN ('scraper','owner') AND (status IS NULL OR status NOT IN ('reserved','expired'))`,
+           AND source IN ('scraper','owner') AND catalog_slot_is_fresh(shop_id,source,verified_at) AND (status IS NULL OR status NOT IN ('reserved','expired'))`,
         [date, hour, to],
       );
       res.json(rows.filter(row => !isExcludedShop(String(row.shop_id))));

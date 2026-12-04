@@ -1,59 +1,176 @@
 {
-  "family": "syak-backend",
-  "networkMode": "bridge",
-  "requiresCompatibilities": ["EC2"],
-  "executionRoleArn": "arn:aws:iam::181250800061:role/syakEcsTaskExecutionRole",
-  "taskRoleArn": "arn:aws:iam::181250800061:role/syakTaskRole",
-  "cpu": "256",
-  "memory": "400",
   "containerDefinitions": [
     {
       "name": "syak-backend",
-      "image": "181250800061.dkr.ecr.ap-northeast-2.amazonaws.com/syak-backend:latest",
-      "essential": true,
+      "image": "816290781954.dkr.ecr.ap-northeast-2.amazonaws.com/syak-backend:288b3cc74cb8a443baaf1e2be44620f0e213bd72",
+      "cpu": 0,
       "memoryReservation": 300,
       "portMappings": [
-        { "containerPort": 3000, "hostPort": 3002, "protocol": "tcp" }
+        {
+          "containerPort": 3000,
+          "hostPort": 3002,
+          "protocol": "tcp"
+        }
       ],
+      "essential": true,
       "environment": [
-        { "name": "ADMIN_GOOGLE_CLIENT_ID", "value": "504690942323-9m1pi1ditv8agheba0r71ch19dgl43ru.apps.googleusercontent.com" },
-        { "name": "NODE_ENV", "value": "production" },
-        { "name": "PORT", "value": "3000" },
-        { "name": "JWT_ACCESS_EXPIRES_IN", "value": "15m" },
-        { "name": "JWT_REFRESH_EXPIRES_IN", "value": "1d" },
-        { "name": "COOKIE_SECURE", "value": "true" },
-        { "name": "COOKIE_SAME_SITE", "value": "none" },
-        { "name": "GEMINI_MODEL", "value": "gemini-2.5-flash" },
-        { "name": "GA4_PROPERTY_ID", "value": "544178953" },
-        { "name": "BIGQUERY_PROJECT_ID", "value": "syak-c2ee0" },
-        { "name": "BIGQUERY_REPORTS_ENABLED", "value": "true" },
-        { "name": "AWS_DEFAULT_REGION", "value": "ap-northeast-2" },
-        { "name": "S3_MARKETING_BUCKET", "value": "syak-marketing-181250800061" }
+        {
+          "name": "S3_MARKETING_BUCKET",
+          "value": "syak-marketing-816290781954"
+        },
+        {
+          "name": "S3_PUBLIC_CDN_BASE_URL",
+          "value": "https://images.themuselab.kr"
+        },
+        {
+          "name": "PORT",
+          "value": "3000"
+        },
+        {
+          "name": "COOKIE_SAME_SITE",
+          "value": "none"
+        },
+        {
+          "name": "BIGQUERY_REPORTS_ENABLED",
+          "value": "true"
+        },
+        {
+          "name": "AWS_DEFAULT_REGION",
+          "value": "ap-northeast-2"
+        },
+        {
+          "name": "GA4_PROPERTY_ID",
+          "value": "544178953"
+        },
+        {
+          "name": "COOKIE_SECURE",
+          "value": "true"
+        },
+        {
+          "name": "JWT_REFRESH_EXPIRES_IN",
+          "value": "1d"
+        },
+        {
+          "name": "NODE_ENV",
+          "value": "production"
+        },
+        {
+          "name": "GEMINI_MODEL",
+          "value": "gemini-2.5-flash"
+        },
+        {
+          "name": "BIGQUERY_PROJECT_ID",
+          "value": "syak-c2ee0"
+        },
+        {
+          "name": "ADMIN_GOOGLE_CLIENT_ID",
+          "value": "504690942323-9m1pi1ditv8agheba0r71ch19dgl43ru.apps.googleusercontent.com"
+        },
+        {
+          "name": "JWT_ACCESS_EXPIRES_IN",
+          "value": "15m"
+        }
       ],
+      "mountPoints": [],
+      "volumesFrom": [],
       "secrets": [
-        { "name": "DATABASE_URL", "valueFrom": "arn:aws:secretsmanager:ap-northeast-2:181250800061:secret:syak/backend-SAxC45:DATABASE_URL::" },
-        { "name": "APP_DATABASE_URL", "valueFrom": "arn:aws:secretsmanager:ap-northeast-2:181250800061:secret:syak/backend-SAxC45:APP_DATABASE_URL::" },
-        { "name": "SUPABASE_URL", "valueFrom": "arn:aws:secretsmanager:ap-northeast-2:181250800061:secret:syak/backend-SAxC45:SUPABASE_URL::" },
-        { "name": "SUPABASE_ANON_KEY", "valueFrom": "arn:aws:secretsmanager:ap-northeast-2:181250800061:secret:syak/backend-SAxC45:SUPABASE_ANON_KEY::" },
-        { "name": "SUPABASE_SECRET_KEY", "valueFrom": "arn:aws:secretsmanager:ap-northeast-2:181250800061:secret:syak/backend-SAxC45:SUPABASE_SECRET_KEY::" },
-        { "name": "JWT_SECRET", "valueFrom": "arn:aws:secretsmanager:ap-northeast-2:181250800061:secret:syak/backend-SAxC45:JWT_SECRET::" },
-        { "name": "INTERNAL_API_KEY", "valueFrom": "arn:aws:secretsmanager:ap-northeast-2:181250800061:secret:syak/backend-SAxC45:INTERNAL_API_KEY::" },
-        { "name": "ADMIN_SESSION_SECRET", "valueFrom": "arn:aws:secretsmanager:ap-northeast-2:181250800061:secret:syak/backend-SAxC45:ADMIN_SESSION_SECRET::" },
-        { "name": "FCM_SERVICE_ACCOUNT_JSON", "valueFrom": "arn:aws:secretsmanager:ap-northeast-2:181250800061:secret:syak/backend-SAxC45:FCM_SERVICE_ACCOUNT_JSON::" },
-        { "name": "SUPABASE_DATABASE_URL", "valueFrom": "arn:aws:secretsmanager:ap-northeast-2:181250800061:secret:syak/backend-SAxC45:SUPABASE_DATABASE_URL::" },
-        { "name": "NVIDIA_API_KEY_FLUX", "valueFrom": "arn:aws:secretsmanager:ap-northeast-2:181250800061:secret:syak/backend-SAxC45:NVIDIA_API_KEY_FLUX::" },
-        { "name": "GEMINI_API_KEY", "valueFrom": "arn:aws:secretsmanager:ap-northeast-2:181250800061:secret:syak/backend-SAxC45:GEMINI_API_KEY::" },
-        { "name": "GA4_SA_KEY", "valueFrom": "arn:aws:secretsmanager:ap-northeast-2:181250800061:secret:syak/backend-SAxC45:GA4_SA_KEY::" },
-        { "name": "KAKAO_REST_API_KEY", "valueFrom": "arn:aws:secretsmanager:ap-northeast-2:181250800061:secret:syak/backend-SAxC45:KAKAO_REST_API_KEY::" },
-        { "name": "KAKAO_CLIENT_SECRET", "valueFrom": "arn:aws:secretsmanager:ap-northeast-2:181250800061:secret:syak/backend-SAxC45:KAKAO_CLIENT_SECRET::" },
-        { "name": "NAVER_CLIENT_ID", "valueFrom": "arn:aws:secretsmanager:ap-northeast-2:181250800061:secret:syak/backend-SAxC45:NAVER_CLIENT_ID::" },
-        { "name": "NAVER_CLIENT_SECRET", "valueFrom": "arn:aws:secretsmanager:ap-northeast-2:181250800061:secret:syak/backend-SAxC45:NAVER_CLIENT_SECRET::" },
-        { "name": "APPLE_SERVICES_ID", "valueFrom": "arn:aws:secretsmanager:ap-northeast-2:181250800061:secret:syak/backend-SAxC45:APPLE_SERVICES_ID::" },
-        { "name": "APPLE_BUNDLE_ID", "valueFrom": "arn:aws:secretsmanager:ap-northeast-2:181250800061:secret:syak/backend-SAxC45:APPLE_BUNDLE_ID::" },
-        { "name": "APPLE_TEAM_ID", "valueFrom": "arn:aws:secretsmanager:ap-northeast-2:181250800061:secret:syak/backend-SAxC45:APPLE_TEAM_ID::" },
-        { "name": "APPLE_KEY_ID", "valueFrom": "arn:aws:secretsmanager:ap-northeast-2:181250800061:secret:syak/backend-SAxC45:APPLE_KEY_ID::" },
-        { "name": "APPLE_PRIVATE_KEY", "valueFrom": "arn:aws:secretsmanager:ap-northeast-2:181250800061:secret:syak/backend-SAxC45:APPLE_PRIVATE_KEY::" }
+        {
+          "name": "DATABASE_URL",
+          "valueFrom": "arn:aws:secretsmanager:ap-northeast-2:816290781954:secret:syak/backend-Xk32Nq:DATABASE_URL::"
+        },
+        {
+          "name": "APP_DATABASE_URL",
+          "valueFrom": "arn:aws:secretsmanager:ap-northeast-2:816290781954:secret:syak/backend-Xk32Nq:APP_DATABASE_URL::"
+        },
+        {
+          "name": "SUPABASE_URL",
+          "valueFrom": "arn:aws:secretsmanager:ap-northeast-2:816290781954:secret:syak/backend-Xk32Nq:SUPABASE_URL::"
+        },
+        {
+          "name": "SUPABASE_ANON_KEY",
+          "valueFrom": "arn:aws:secretsmanager:ap-northeast-2:816290781954:secret:syak/backend-Xk32Nq:SUPABASE_ANON_KEY::"
+        },
+        {
+          "name": "SUPABASE_SECRET_KEY",
+          "valueFrom": "arn:aws:secretsmanager:ap-northeast-2:816290781954:secret:syak/backend-Xk32Nq:SUPABASE_SECRET_KEY::"
+        },
+        {
+          "name": "JWT_SECRET",
+          "valueFrom": "arn:aws:secretsmanager:ap-northeast-2:816290781954:secret:syak/backend-Xk32Nq:JWT_SECRET::"
+        },
+        {
+          "name": "INTERNAL_API_KEY",
+          "valueFrom": "arn:aws:secretsmanager:ap-northeast-2:816290781954:secret:syak/backend-Xk32Nq:INTERNAL_API_KEY::"
+        },
+        {
+          "name": "ADMIN_SESSION_SECRET",
+          "valueFrom": "arn:aws:secretsmanager:ap-northeast-2:816290781954:secret:syak/backend-Xk32Nq:ADMIN_SESSION_SECRET::"
+        },
+        {
+          "name": "FCM_SERVICE_ACCOUNT_JSON",
+          "valueFrom": "arn:aws:secretsmanager:ap-northeast-2:816290781954:secret:syak/backend-Xk32Nq:FCM_SERVICE_ACCOUNT_JSON::"
+        },
+        {
+          "name": "SUPABASE_DATABASE_URL",
+          "valueFrom": "arn:aws:secretsmanager:ap-northeast-2:816290781954:secret:syak/backend-Xk32Nq:SUPABASE_DATABASE_URL::"
+        },
+        {
+          "name": "NVIDIA_API_KEY_FLUX",
+          "valueFrom": "arn:aws:secretsmanager:ap-northeast-2:816290781954:secret:syak/backend-Xk32Nq:NVIDIA_API_KEY_FLUX::"
+        },
+        {
+          "name": "GEMINI_API_KEY",
+          "valueFrom": "arn:aws:secretsmanager:ap-northeast-2:816290781954:secret:syak/backend-Xk32Nq:GEMINI_API_KEY::"
+        },
+        {
+          "name": "GA4_SA_KEY",
+          "valueFrom": "arn:aws:secretsmanager:ap-northeast-2:816290781954:secret:syak/backend-Xk32Nq:GA4_SA_KEY::"
+        },
+        {
+          "name": "KAKAO_REST_API_KEY",
+          "valueFrom": "arn:aws:secretsmanager:ap-northeast-2:816290781954:secret:syak/backend-Xk32Nq:KAKAO_REST_API_KEY::"
+        },
+        {
+          "name": "KAKAO_CLIENT_SECRET",
+          "valueFrom": "arn:aws:secretsmanager:ap-northeast-2:816290781954:secret:syak/backend-Xk32Nq:KAKAO_CLIENT_SECRET::"
+        },
+        {
+          "name": "NAVER_CLIENT_ID",
+          "valueFrom": "arn:aws:secretsmanager:ap-northeast-2:816290781954:secret:syak/backend-Xk32Nq:NAVER_CLIENT_ID::"
+        },
+        {
+          "name": "NAVER_CLIENT_SECRET",
+          "valueFrom": "arn:aws:secretsmanager:ap-northeast-2:816290781954:secret:syak/backend-Xk32Nq:NAVER_CLIENT_SECRET::"
+        },
+        {
+          "name": "APPLE_SERVICES_ID",
+          "valueFrom": "arn:aws:secretsmanager:ap-northeast-2:816290781954:secret:syak/backend-Xk32Nq:APPLE_SERVICES_ID::"
+        },
+        {
+          "name": "APPLE_BUNDLE_ID",
+          "valueFrom": "arn:aws:secretsmanager:ap-northeast-2:816290781954:secret:syak/backend-Xk32Nq:APPLE_BUNDLE_ID::"
+        },
+        {
+          "name": "APPLE_TEAM_ID",
+          "valueFrom": "arn:aws:secretsmanager:ap-northeast-2:816290781954:secret:syak/backend-Xk32Nq:APPLE_TEAM_ID::"
+        },
+        {
+          "name": "APPLE_KEY_ID",
+          "valueFrom": "arn:aws:secretsmanager:ap-northeast-2:816290781954:secret:syak/backend-Xk32Nq:APPLE_KEY_ID::"
+        },
+        {
+          "name": "APPLE_PRIVATE_KEY",
+          "valueFrom": "arn:aws:secretsmanager:ap-northeast-2:816290781954:secret:syak/backend-Xk32Nq:APPLE_PRIVATE_KEY::"
+        }
       ],
+      "logConfiguration": {
+        "logDriver": "awslogs",
+        "options": {
+          "awslogs-group": "/ecs/syak-backend",
+          "awslogs-region": "ap-northeast-2",
+          "awslogs-stream-prefix": "ecs"
+        }
+      },
       "healthCheck": {
         "command": [
           "CMD-SHELL",
@@ -64,14 +181,18 @@
         "retries": 3,
         "startPeriod": 30
       },
-      "logConfiguration": {
-        "logDriver": "awslogs",
-        "options": {
-          "awslogs-group": "/ecs/syak-backend",
-          "awslogs-region": "ap-northeast-2",
-          "awslogs-stream-prefix": "ecs"
-        }
-      }
+      "systemControls": []
     }
-  ]
+  ],
+  "family": "syak-backend",
+  "taskRoleArn": "arn:aws:iam::816290781954:role/syakTaskRole",
+  "executionRoleArn": "arn:aws:iam::816290781954:role/syakEcsTaskExecutionRole",
+  "networkMode": "bridge",
+  "volumes": [],
+  "placementConstraints": [],
+  "requiresCompatibilities": [
+    "EC2"
+  ],
+  "cpu": "256",
+  "memory": "400"
 }

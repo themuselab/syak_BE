@@ -36,5 +36,18 @@ export async function s3Delete(key: string): Promise<void> {
 
 /** presigned GET URL (프록시 리다이렉트용, 기본 1시간) */
 export async function s3PresignGet(key: string, ttlSec = 3600): Promise<string> {
+  const publicUrl = publicShopImageUrl(key);
+  if (publicUrl) return publicUrl;
   return getSignedUrl(client(), new GetObjectCommand({ Bucket: BUCKET, Key: key }), { expiresIn: ttlSec });
+}
+
+/** 기존 공개 샵 사진만 CDN 사용. 검토 중인 포트폴리오와 기타 파일은 서명 경로 유지. */
+export function publicShopImageUrl(key: string): string | null {
+  const base = process.env.S3_PUBLIC_CDN_BASE_URL;
+  if (!base || !key.startsWith('shops/') || !/^[\w./-]+$/.test(key) || key.includes('..')) return null;
+  try {
+    const url = new URL(base);
+    if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash) return null;
+    return `${url.href.replace(/\/+$/, '')}/${key}`;
+  } catch { return null; }
 }

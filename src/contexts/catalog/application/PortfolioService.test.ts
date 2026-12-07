@@ -18,6 +18,16 @@ test('returns the shop representative image, never a reviewer avatar',async()=>{
   repo.find.mockResolvedValueOnce({...row,shopImageUrl:'https://phinf.pstatic.net/contact/avatar.jpg'});
   expect((await service.detail(row.id)).shopImageUrl).toBeNull();
 });
+test('coalesces simultaneous identical feed queries',async()=>{
+  const {repo,service}=fixture();
+  let resolve!: (rows: PortfolioRow[]) => void;
+  repo.list.mockImplementation(()=>new Promise(r=>{resolve=r;}));
+  const first=service.list(query);const second=service.list(query);
+  await Promise.resolve();await Promise.resolve();
+  expect(repo.list).toHaveBeenCalledTimes(1);
+  resolve([row]);
+  expect(await first).toEqual(await second);
+});
 test('paging freezes personal interests and timestamp, omits private keys and fabricated treatment data',async()=>{
   const {repo,service}=fixture();const first=await service.list(query,undefined,'user-a');
   expect(first.items[0]).not.toHaveProperty('s3Key');expect(first.items[0].treatmentPrice).toBeNull();

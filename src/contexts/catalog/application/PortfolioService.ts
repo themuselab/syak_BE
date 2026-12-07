@@ -7,6 +7,7 @@ import { PORTFOLIO_CATEGORIES, PortfolioCard, PortfolioPosition, PortfolioQuery,
 
 type Cursor = { v: 1; asOf: string; scope: string; interests: string[]; after: PortfolioPosition };
 export class PortfolioService {
+  private readonly pending = new Map<string, Promise<PortfolioRow[]>>();
   constructor(private readonly repository: IPortfolioRepository, private readonly secret: string,
     private readonly bucket: string, private readonly signImage: (key: string) => Promise<string>, private readonly cache?: ICacheService) {}
   private scope(q: PortfolioQuery, userId?: string): string {
@@ -37,15 +38,23 @@ export class PortfolioService {
     if(!this.secret) throw Errors.internal();
     const scope=this.scope(q,userId);
     const previous=cursor?this.decode(cursor,scope):undefined;
-    const asOf=previous?.asOf??new Date(Math.floor(Date.now()/30000)*30000).toISOString();
+    const asOf=previous?.asOf??new Date(Math.floor(Date.now()/120000)*120000).toISOString();
     const interests=previous?.interests??(userId?await this.repository.interests(userId):q.interests);
     const query={...q,interests:interests.filter(x=>(PORTFOLIO_CATEGORIES as readonly string[]).includes(x)).slice(0,3)};
     const cacheKey='portfolio:page:'+createHash('sha256').update(JSON.stringify([query,asOf,previous?.after])).digest('hex');
     // Slot availability and deal eligibility must be checked for every request.
     const pageCache=!q.collection||q.collection==='all'?this.cache:undefined;
     const cached=await pageCache?.get<PortfolioRow[]>(cacheKey);
-    const rows=cached??await this.repository.list(query,asOf,previous?.after);
-    if(!cached)await pageCache?.set(cacheKey,rows,30);
+    let rows = cached;
+    if (!rows) {
+      let pending = this.pending.get(cacheKey);
+      if (!pending) {
+        pending = this.repository.list(query,asOf,previous?.after);
+        this.pending.set(cacheKey,pending);
+      }
+      try { rows = await pending; if (pageCache) await pageCache.set(cacheKey,rows,120); }
+      finally { if(this.pending.get(cacheKey) === pending) this.pending.delete(cacheKey); }
+    }
     const page=rows.slice(0,q.limit);
     const last=page[page.length-1];
     const nextCursor=rows.length>q.limit&&last?this.encode({v:1,scope,asOf,interests:query.interests,

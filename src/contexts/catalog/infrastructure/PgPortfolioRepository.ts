@@ -9,7 +9,7 @@ const ELIGIBLE = `FROM catalog_portfolio_images i
   JOIN catalog_portfolio_work_types w USING(shop_id,post_code,slide,sha256)
   JOIN (SELECT * FROM shops WHERE ${PUBLIC_SHOP_SQL}) s ON s.id=i.shop_id
   WHERE c.review_status='selected' AND w.work_type IN ('네일','헤어','메이크업')
-    AND NOT EXISTS(SELECT 1 FROM shop_suppressions x WHERE x.shop_id=i.shop_id)`;
+    AND i.shop_id NOT IN (SELECT shop_id FROM shop_suppressions WHERE shop_id IS NOT NULL)`;
 const ID = `(i.shop_id||':'||i.post_code||':'||i.sha256)`;
 const FIELDS = `${ID} AS id, i.shop_id AS "shopId", s.name AS "shopName", COALESCE(s.gu,'') AS region,
   s.representative_image AS "shopImageUrl", w.work_type AS category, s.min_price AS "shopMinPrice", COALESCE(s.is_partner,false) AS "isPartner",
@@ -30,7 +30,7 @@ export class PgPortfolioRepository implements IPortfolioRepository {
   }
   async list(q: PortfolioQuery, asOf: string, after?: PortfolioPosition): Promise<PortfolioRow[]> {
     const { rows } = await this.db.query<PortfolioRow>(`WITH eligible AS (
-      SELECT ${FIELDS},
+      SELECT i.shop_id, i.post_code, i.slide, i.sha256, i.archived_at AS "archivedAt", ${ID} AS id,
         CASE WHEN $6='recommend' THEN COALESCE(4-array_position($7::text[],w.work_type),0) ELSE 0 END AS affinity,
         CASE WHEN $6='recommend' THEN row_number() OVER(PARTITION BY i.shop_id ORDER BY i.archived_at DESC,${ID}) ELSE 1 END::int AS round
       ${ELIGIBLE} AND i.archived_at<=$1::timestamptz
@@ -44,10 +44,15 @@ export class PgPortfolioRepository implements IPortfolioRepository {
             AND sl.source IN ('scraper','owner') AND (sl.status IS NULL OR sl.status NOT IN ('reserved','expired'))
             AND catalog_slot_is_fresh(sl.shop_id,sl.source,sl.verified_at)
         )))
-    ) SELECT * FROM eligible WHERE $8::int IS NULL OR
+    ) , picked AS (SELECT * FROM eligible WHERE $8::int IS NULL OR
       (round,-affinity,-extract(epoch from "archivedAt"::timestamptz),id) >
       ($8::int,-$9::int,-extract(epoch from $10::timestamptz),$11::text)
-    ORDER BY round,affinity DESC,"archivedAt" DESC,id LIMIT $12`,
+    ORDER BY round,affinity DESC,"archivedAt" DESC,id LIMIT $12)
+    SELECT ${FIELDS}, p.round, p.affinity FROM picked p
+      JOIN catalog_portfolio_images i USING(shop_id,post_code,slide,sha256)
+      JOIN shops s ON s.id=i.shop_id
+      JOIN catalog_portfolio_work_types w USING(shop_id,post_code,slide,sha256)
+    ORDER BY p.round,p.affinity DESC,p."archivedAt" DESC,p.id`,
     [asOf,q.category,q.region,q.search,q.shopId,q.sort,q.interests,after?.round??null,after?.affinity??null,after?.archivedAt??null,after?.id??null,q.limit+1,q.collection??'all']);
     return rows;
   }

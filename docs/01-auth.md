@@ -194,3 +194,9 @@ Set-Cookie: syak_refresh=; HttpOnly; Path=/api/v1/auth/token/refresh; Max-Age=0
 - 미등록·비활성화·차단 계정이나 비밀번호 불일치는 모두 401. 요청 형식 오류 400, 시도 초과 429. 토큰·비밀번호·해시는 응답 본문에 포함하지 않는다.
 - 운영 적용 순서: 전용 계정 준비(테이블 생성 포함) → 서버 배포 → 앱 웹 배포 → 실제 로그인·즐겨찾기·로그아웃 확인 → Play Console 로그인 세부정보 등록.
 - 비밀번호 교체는 같은 아이디로 준비 스크립트를 재실행한다(기존 refresh 토큰 폐기). 계정 삭제 시 자격증명도 FK CASCADE로 삭제된다. 즉시 이용 정지는 기존 사용자 차단 기능을 사용한다.
+# 2026-12-08 소비자 브라우저 OAuth
+
+`GET /api/v1/auth/web/:provider/start?returnTo=...`에서 카카오·네이버·Apple 인증을 시작한다. 콜백 주소는 `https://api.themuselab.kr/api/v1/auth/web/:provider/callback`이며 제공사 콘솔에 각각 등록해야 한다. Apple은 form_post를 받는다.
+
+허용된 소비자 도메인으로만 복귀한다. state는 10분 만료 서명과 브라우저의 HttpOnly nonce 쿠키를 함께 검증하며 제공사 간 재사용을 거절한다. 성공 시 기존 소비자 세션 쿠키를 설정하고 303으로 복귀한다. 인증 코드·state 쿼리는 HTTP 로그에서 제외한다. 네이티브 POST /auth/:provider 계약은 유지한다.
+

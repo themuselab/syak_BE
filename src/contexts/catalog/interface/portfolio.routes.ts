@@ -27,6 +27,7 @@ export function portfolioRouter(service: PortfolioService): Router {
   });
   router.get('/:id/image',async(req,res,next)=>{
     try {if(!/^\d{1,30}:[A-Za-z0-9_-]{1,64}:[a-f0-9]{64}$/.test(req.params.id))throw Errors.notFound();
+      res.set('Cross-Origin-Resource-Policy','cross-origin');
       res.set('Cache-Control','private, no-store');res.redirect(302,await service.image(req.params.id));
     }catch(error){next(error);}
   });

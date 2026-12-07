@@ -1,5 +1,6 @@
 import { getRdsPool } from '../shared/lib/database';
 import { PortfolioService } from '../contexts/catalog/application/PortfolioService';
+import { PortfolioThumbnails, s3ThumbnailStore } from '../contexts/catalog/infrastructure/PortfolioThumbnails';
 import { PgPortfolioRepository } from '../contexts/catalog/infrastructure/PgPortfolioRepository';
 import { s3PresignGet } from '../contexts/admin/infrastructure/S3Service';
 
@@ -291,7 +292,8 @@ export function buildDependencies(): AppDependencies {
     reservation: reservationController,
     slotSync: slotSyncController,
     webCatalog: webCatalogController,
-    portfolio: new PortfolioService(new PgPortfolioRepository(rds), process.env.JWT_SECRET || '', process.env.S3_MARKETING_BUCKET || '', key => s3PresignGet(key, 300), cache),
+    portfolio: new PortfolioService(new PgPortfolioRepository(rds), process.env.JWT_SECRET || '', process.env.S3_MARKETING_BUCKET || '', key => s3PresignGet(key, 300), cache,
+      new PortfolioThumbnails(s3ThumbnailStore(process.env.S3_MARKETING_BUCKET || '')), (process.env.S3_PUBLIC_CDN_BASE_URL || '').replace(/\/+$/, '')),
     shopInternal: shopInternalController,
     businessPhotos: new BusinessPhotoController(rds),
     semasCandidates: new SemasCandidateController(rds),

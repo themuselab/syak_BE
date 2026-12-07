@@ -9,7 +9,8 @@ type Cursor = { v: 1; asOf: string; scope: string; interests: string[]; after: P
 export class PortfolioService {
   private readonly pending = new Map<string, Promise<PortfolioRow[]>>();
   constructor(private readonly repository: IPortfolioRepository, private readonly secret: string,
-    private readonly bucket: string, private readonly signImage: (key: string) => Promise<string>, private readonly cache?: ICacheService) {}
+    private readonly bucket: string, private readonly signImage: (key: string) => Promise<string>, private readonly cache?: ICacheService,
+    private readonly thumbnails?: { get(key: string): Promise<Buffer> }, private readonly imageCdn = '') {}
   private scope(q: PortfolioQuery, userId?: string): string {
     return createHash('sha256').update(JSON.stringify([q.category,q.region,q.search,q.shopId,q.sort,q.collection??'all',userId??''])).digest('hex');
   }
@@ -32,6 +33,7 @@ export class PortfolioService {
   private card(row: PortfolioRow): PortfolioCard {
     return {id:row.id,shopId:row.shopId,shopName:row.shopName,region:row.region,category:row.category,
       imageUrl:`/api/v1/portfolios/${row.id}/image`,sourceUrl:row.sourceUrl,archivedAt:row.archivedAt,
+      thumbnailUrl:this.thumbnails?`${this.imageCdn}/api/v1/portfolios/${row.id}/thumbnail/480`:undefined,
       shopImageUrl:isShopPhoto(row.shopImageUrl)?row.shopImageUrl:null,shopMinPrice:row.shopMinPrice,isPartner:row.isPartner,treatmentName:null,treatmentPrice:null,tags:[]};
   }
   async list(q: PortfolioQuery, cursor?: string, userId?: string) {
@@ -65,8 +67,16 @@ export class PortfolioService {
   }
   async detail(id: string) { const row=await this.repository.find(id); if(!row)throw Errors.notFound(); return this.card(row); }
   async image(id: string) {
+    return this.signImage(await this.imageKey(id));
+  }
+  async thumbnail(id: string) {
+    const key = await this.imageKey(id);
+    if (!this.thumbnails) throw Errors.notFound();
+    return this.thumbnails.get(key);
+  }
+  private async imageKey(id: string) {
     const row=await this.repository.find(id);
     if(!row||!this.bucket||row.s3Bucket!==this.bucket||!/^catalog-portfolios\/instagram\/\d+\/[a-f0-9]{64}\.jpg$/.test(row.s3Key)||!row.s3Key.startsWith(`catalog-portfolios/instagram/${row.shopId}/`)) throw Errors.notFound();
-    return this.signImage(row.s3Key);
+    return row.s3Key;
   }
 }

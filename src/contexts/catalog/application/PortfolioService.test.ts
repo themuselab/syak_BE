@@ -58,3 +58,14 @@ test('a cached ranking never restores a newly hidden shop',async()=>{
   expect((await service.list(query)).items).toEqual([]);
   expect(repo.list).not.toHaveBeenCalled();expect(repo.findMany).toHaveBeenCalledWith([row.id]);
 });
+
+test('thumbnail delivery rechecks eligibility even when derivative is cached', async()=>{
+  const {repo,sign}=fixture();
+  const thumbnails={get:jest.fn().mockResolvedValue(Buffer.from('webp'))};
+  const service=new PortfolioService(repo,'test-secret','approved',sign,undefined,thumbnails,'https://images.example.com');
+  expect((await service.detail(row.id)).thumbnailUrl).toBe(`https://images.example.com/api/v1/portfolios/${row.id}/thumbnail/480`);
+  await service.thumbnail(row.id);
+  repo.find.mockResolvedValueOnce(null);
+  await expect(service.thumbnail(row.id)).rejects.toMatchObject({statusCode:404});
+  expect(thumbnails.get).toHaveBeenCalledTimes(1);
+});

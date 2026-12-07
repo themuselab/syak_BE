@@ -25,6 +25,18 @@ export function portfolioRouter(service: PortfolioService): Router {
       res.json(await service.list(query,text(req,'cursor',4096)||undefined,req.user?.sub));
     } catch(error){next(error);}
   });
+  router.get('/:id/thumbnail/480',async(req,res,next)=>{
+    res.set('Cache-Control','no-store');
+    res.set('Cross-Origin-Resource-Policy','cross-origin');
+    try {
+      if(!/^\d{1,30}:[A-Za-z0-9_-]{1,64}:[a-f0-9]{64}$/.test(req.params.id))throw Errors.notFound();
+      const body=await service.thumbnail(req.params.id);
+      // Revalidate eligibility at the origin at least every five minutes.
+      res.set('Cache-Control','public, max-age=300, s-maxage=300');
+      res.set('Timing-Allow-Origin','*');
+      res.type('image/webp').send(body);
+    }catch(error){next(error);}
+  });
   router.get('/:id/image',async(req,res,next)=>{
     try {if(!/^\d{1,30}:[A-Za-z0-9_-]{1,64}:[a-f0-9]{64}$/.test(req.params.id))throw Errors.notFound();
       res.set('Cross-Origin-Resource-Policy','cross-origin');

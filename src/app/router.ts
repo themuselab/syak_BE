@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { portfolioRouter } from '../contexts/catalog/interface/portfolio.routes';
 import { Controllers } from './composition-root';
 import { authRouter } from '../contexts/auth/interface/auth.routes';
 import { catalogRouter } from '../contexts/catalog/interface/catalog.routes';
@@ -13,6 +14,7 @@ import { requireInternalKey } from '../shared/middleware/auth.middleware';
 
 export function buildRouter(controllers: Controllers): Router {
   const router = Router();
+  router.use('/portfolios', portfolioRouter(controllers.portfolio));
 
   router.get('/health', (_req, res) => res.json({ status: 'ok' }));
 

@@ -1,0 +1,63 @@
+import { isShopPhoto } from '../domain/ShopPhotos';
+import { createHash, createHmac, timingSafeEqual } from 'crypto';
+import { Errors } from '../../../shared/errors/AppError';
+import { ICacheService } from '../../../shared/cache/ICacheService';
+import { IPortfolioRepository } from '../ports/IPortfolioRepository';
+import { PORTFOLIO_CATEGORIES, PortfolioCard, PortfolioPosition, PortfolioQuery, PortfolioRow } from '../domain/Portfolio';
+
+type Cursor = { v: 1; asOf: string; scope: string; interests: string[]; after: PortfolioPosition };
+export class PortfolioService {
+  constructor(private readonly repository: IPortfolioRepository, private readonly secret: string,
+    private readonly bucket: string, private readonly signImage: (key: string) => Promise<string>, private readonly cache?: ICacheService) {}
+  private scope(q: PortfolioQuery, userId?: string): string {
+    return createHash('sha256').update(JSON.stringify([q.category,q.region,q.search,q.shopId,q.sort,q.collection??'all',userId??''])).digest('hex');
+  }
+  private encode(cursor: Cursor): string {
+    const body=Buffer.from(JSON.stringify(cursor)).toString('base64url');
+    return `${body}.${createHmac('sha256',this.secret).update(body).digest('base64url')}`;
+  }
+  private decode(value: string, scope: string): Cursor {
+    try {
+      if(value.length>4096) throw new Error();
+      const [body,signature,...extra]=value.split('.');
+      const expected=createHmac('sha256',this.secret).update(body).digest();
+      const actual=Buffer.from(signature,'base64url');
+      if(extra.length||actual.length!==expected.length||!timingSafeEqual(actual,expected)) throw new Error();
+      const cursor=JSON.parse(Buffer.from(body,'base64url').toString()) as Cursor;
+      if(cursor.v!==1||cursor.scope!==scope||Date.now()-Date.parse(cursor.asOf)>3600000||!Number.isFinite(Date.parse(cursor.asOf))) throw new Error();
+      return cursor;
+    } catch { throw Errors.validation({field:'cursor',message:'목록을 새로고침해 주세요'}); }
+  }
+  private card(row: PortfolioRow): PortfolioCard {
+    return {id:row.id,shopId:row.shopId,shopName:row.shopName,region:row.region,category:row.category,
+      imageUrl:`/api/v1/portfolios/${row.id}/image`,sourceUrl:row.sourceUrl,archivedAt:row.archivedAt,
+      shopImageUrl:isShopPhoto(row.shopImageUrl)?row.shopImageUrl:null,shopMinPrice:row.shopMinPrice,isPartner:row.isPartner,treatmentName:null,treatmentPrice:null,tags:[]};
+  }
+  async list(q: PortfolioQuery, cursor?: string, userId?: string) {
+    if(!this.secret) throw Errors.internal();
+    const scope=this.scope(q,userId);
+    const previous=cursor?this.decode(cursor,scope):undefined;
+    const asOf=previous?.asOf??new Date(Math.floor(Date.now()/30000)*30000).toISOString();
+    const interests=previous?.interests??(userId?await this.repository.interests(userId):q.interests);
+    const query={...q,interests:interests.filter(x=>(PORTFOLIO_CATEGORIES as readonly string[]).includes(x)).slice(0,3)};
+    const cacheKey='portfolio:page:'+createHash('sha256').update(JSON.stringify([query,asOf,previous?.after])).digest('hex');
+    // Slot availability and deal eligibility must be checked for every request.
+    const pageCache=!q.collection||q.collection==='all'?this.cache:undefined;
+    const cached=await pageCache?.get<PortfolioRow[]>(cacheKey);
+    const rows=cached??await this.repository.list(query,asOf,previous?.after);
+    if(!cached)await pageCache?.set(cacheKey,rows,30);
+    const page=rows.slice(0,q.limit);
+    const last=page[page.length-1];
+    const nextCursor=rows.length>q.limit&&last?this.encode({v:1,scope,asOf,interests:query.interests,
+      after:{round:last.round,affinity:last.affinity,archivedAt:last.archivedAt,id:last.id}}):null;
+    // Cached ranking is short-lived, but suppression/review and shop metadata are always live.
+    const current=cached?new Map((await this.repository.findMany(page.map(row=>row.id))).map(row=>[row.id,row])):null;
+    return {items:page.flatMap(row=>{const value=current?current.get(row.id):row;return value?[this.card(value)]:[];}),nextCursor,asOf};
+  }
+  async detail(id: string) { const row=await this.repository.find(id); if(!row)throw Errors.notFound(); return this.card(row); }
+  async image(id: string) {
+    const row=await this.repository.find(id);
+    if(!row||!this.bucket||row.s3Bucket!==this.bucket||!/^catalog-portfolios\/instagram\/\d+\/[a-f0-9]{64}\.jpg$/.test(row.s3Key)||!row.s3Key.startsWith(`catalog-portfolios/instagram/${row.shopId}/`)) throw Errors.notFound();
+    return this.signImage(row.s3Key);
+  }
+}

@@ -1,4 +1,7 @@
 import { getRdsPool } from '../shared/lib/database';
+import { PortfolioService } from '../contexts/catalog/application/PortfolioService';
+import { PgPortfolioRepository } from '../contexts/catalog/infrastructure/PgPortfolioRepository';
+import { s3PresignGet } from '../contexts/admin/infrastructure/S3Service';
 
 // Admin
 import { AdminController } from '../contexts/admin/interface/AdminController';
@@ -111,6 +114,7 @@ import { WithdrawUseCase } from '../contexts/user/application/WithdrawUseCase';
 import { UserController } from '../contexts/user/interface/UserController';
 
 export interface Controllers {
+  portfolio: PortfolioService;
   auth: AuthController;
   catalog: CatalogController;
   reservation: ReservationController;
@@ -287,6 +291,7 @@ export function buildDependencies(): AppDependencies {
     reservation: reservationController,
     slotSync: slotSyncController,
     webCatalog: webCatalogController,
+    portfolio: new PortfolioService(new PgPortfolioRepository(rds), process.env.JWT_SECRET || '', process.env.S3_MARKETING_BUCKET || '', key => s3PresignGet(key, 300), cache),
     shopInternal: shopInternalController,
     businessPhotos: new BusinessPhotoController(rds),
     semasCandidates: new SemasCandidateController(rds),

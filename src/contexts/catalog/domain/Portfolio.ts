@@ -1,0 +1,19 @@
+export const PORTFOLIO_CATEGORIES = ['네일', '헤어', '메이크업'] as const;
+export type PortfolioCategory = typeof PORTFOLIO_CATEGORIES[number];
+export interface PortfolioQuery {
+  collection?: 'all' | 'vacancy' | 'deal';
+  category: string; region: string; search: string; shopId: string;
+  sort: 'recommend' | 'latest'; interests: string[]; limit: number;
+}
+export interface PortfolioPosition { round: number; affinity: number; archivedAt: string; id: string }
+export interface PortfolioRow extends PortfolioPosition {
+  shopId: string; shopName: string; region: string; category: string;
+  shopImageUrl?: string | null; shopMinPrice: number | null; isPartner: boolean; s3Bucket: string; s3Key: string;
+  sourceUrl: string;
+}
+export interface PortfolioCard {
+  id: string; shopId: string; shopName: string; region: string; category: string;
+  imageUrl: string; sourceUrl: string; archivedAt: string;
+  shopImageUrl?: string | null; shopMinPrice: number | null; isPartner: boolean;
+  treatmentName: null; treatmentPrice: null; tags: string[];
+}

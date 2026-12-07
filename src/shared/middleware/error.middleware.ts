@@ -7,7 +7,7 @@ const reqCtx = (req: Request) => {
   const r = req as unknown as Record<string, Record<string, unknown> | undefined>;
   return {
     method: req.method,
-    url:    req.url,
+    url:    req.url.includes('/auth/web/') ? req.url.split('?')[0] : req.url,
     ip:     req.ip,
     userId: r.user?.sub ?? r.owner?.sub ?? null,
   };

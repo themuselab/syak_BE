@@ -25,6 +25,15 @@ export class SocialLoginUseCase {
     private readonly providers: Record<SocialProvider, ISocialAuthProvider>,
   ) {}
 
+  async executeCode(provider: SocialProvider, code: string, redirectUri: string, state: string, name?: string) {
+    const exchange = this.providers[provider]?.exchangeCode;
+    if (!exchange) throw Errors.socialLoginFailed();
+    let token: string;
+    try { token = await exchange.call(this.providers[provider], code, redirectUri, state); }
+    catch { throw Errors.socialLoginFailed({provider}); }
+    return this.execute(provider, token, name);
+  }
+
   // displayName: 애플 로그인 보완용. 애플 id_token엔 이름이 없고(AppleAuthProvider가 nickname=null),
   // 애플은 이름을 "최초 동의 시 credential.fullName으로 딱 한 번"만 준다 → 앱이 그 이름을 함께 보낸다.
   // provider가 닉네임을 주면(카카오·네이버) 그걸 우선하고, 없을 때만 이 이름으로 채운다.

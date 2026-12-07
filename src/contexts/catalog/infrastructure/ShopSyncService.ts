@@ -165,7 +165,8 @@ export class ShopSyncService {
     const { rows } = await this.rds.query(
       `SELECT id, category, detail->>'reviewsSyncedAt' AS reviews_synced_at
          FROM shops s
-        WHERE detail IS NOT NULL
+        WHERE s.id ~ '^[0-9]+$'
+          AND NOT EXISTS (SELECT 1 FROM shop_suppressions x WHERE x.shop_id=s.id)
           AND NOT (is_partner IS TRUE AND detail->'_partnerRefresh'->>'details' IS NOT NULL)
         ORDER BY
           CASE

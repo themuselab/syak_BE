@@ -9,6 +9,7 @@ import { Errors } from '../../../shared/errors/AppError';
 import { getAdminSSE } from '../../admin/infrastructure/AdminSSEService';
 import { createHash } from 'crypto';
 import { ReviewLoginUseCase } from '../application/ReviewLoginUseCase';
+import { callbackUrl, finishOAuth, OAUTH_COOKIE, OAUTH_PATH, startOAuth } from '../application/WebOAuth';
 
 const ACCESS_MAX_AGE  = 15 * 60 * 1000;        // 15분
 const REFRESH_MAX_AGE = 30 * 24 * 60 * 60 * 1000; // 30일 — 앱 재접속 시 재로그인 요구를 줄인다
@@ -24,6 +25,41 @@ export class AuthController {
     private readonly linkAccount: LinkSocialAccountUseCase,
     private readonly reviewLogin?: ReviewLoginUseCase,
   ) {}
+
+  webStart = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const provider=req.params.provider as SocialProvider;
+      if(!VALID_PROVIDERS.includes(provider)) throw Errors.validation();
+      const result=startOAuth(provider,req.query.returnTo);
+      res.set('Cache-Control','no-store');
+      res.cookie(OAUTH_COOKIE,result.nonce,{httpOnly:true,secure:true,sameSite:'none',path:OAUTH_PATH,maxAge:600000});
+      res.redirect(302,result.url);
+    } catch(error) {next(error);}
+  };
+
+  webCallback = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    let returnTo: string | undefined;
+    try {
+      const provider=req.params.provider as SocialProvider;
+      if(!VALID_PROVIDERS.includes(provider)) throw Errors.validation();
+      const data=req.method==='POST'?req.body:req.query;
+      returnTo=finishOAuth(provider,data.state,req.cookies?.[OAUTH_COOKIE]);
+      res.clearCookie(OAUTH_COOKIE,{httpOnly:true,secure:true,sameSite:'none',path:OAUTH_PATH});
+      res.set('Cache-Control','no-store'); res.set('Referrer-Policy','no-referrer');
+      if(data.error || typeof data.code!=='string' || data.code.length>4096) throw Errors.socialLoginFailed();
+      let name: string | undefined;
+      if(provider==='apple' && typeof data.user==='string' && data.user.length<4096) {
+        try {const user=JSON.parse(data.user); name=[user.name?.lastName,user.name?.firstName].filter(x=>typeof x==='string').join('').slice(0,50);} catch { /* optional first-login name */ }
+      }
+      const result=await this.socialLogin.executeCode(provider,data.code,callbackUrl(provider),data.state,name);
+      this.setCookies(res,result.token);
+      if(result.isNewUser) void getAdminSSE()?.pushNow();
+      res.redirect(303,returnTo);
+    } catch(error) {
+      if(returnTo) {const target=new URL(returnTo);target.searchParams.set('login_error','failed');res.redirect(303,target.href);}
+      else next(error);
+    }
+  };
 
   loginReview = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     const { username, password } = req.body ?? {};

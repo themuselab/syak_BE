@@ -35,10 +35,8 @@ export class GeneralShopRefreshService {
   constructor(private readonly db: Pool) {}
 
   async targets(kind: 'slots'|'metadata', part: number, limit: number) {
-    const seed = await this.db.query("SELECT to_regclass('public.semas_candidate_sync_state') AS name");
-    if (!seed.rows[0]?.name) return {ready:false,targets:[]};
-    const ready = await this.db.query('SELECT 1 FROM semas_candidate_sync_state WHERE singleton AND candidate_count>0');
-    if (!ready.rowCount) return {ready:false,targets:[]};
+    // Existing published shops and newly imported shops are the source of truth.
+    // An unrelated candidate-import checkpoint must not stop their refresh queue.
     const slots = kind === 'slots';
     const last = slots ? 'g.slot_attempt_at' : 'g.metadata_attempt_at';
     const wanted = '(s.today_open IS TRUE OR EXISTS(SELECT 1 FROM favorites f WHERE f.shop_id=s.id))';

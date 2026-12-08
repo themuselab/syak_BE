@@ -32,10 +32,11 @@ export class PgPortfolioRepository implements IPortfolioRepository {
     return rows.map(row => row.category);
   }
   async list(q: PortfolioQuery, asOf: string, after?: PortfolioPosition): Promise<PortfolioRow[]> {
+    // A timestamp-seeded shuffle keeps one cursor traversal stable without ORDER BY random() page duplicates.
     const { rows } = await this.db.query<PortfolioRow>(`WITH eligible AS (
       SELECT i.shop_id, i.post_code, i.slide, i.sha256, i.archived_at AS "archivedAt", ${ID} AS id,
-        CASE WHEN $6='recommend' THEN COALESCE(4-array_position($7::text[],w.work_type),0) ELSE 0 END AS affinity,
-        CASE WHEN $6='recommend' THEN row_number() OVER(PARTITION BY i.shop_id ORDER BY i.archived_at DESC,${ID}) ELSE 1 END::int AS round
+        0 * cardinality($7::text[]) AS affinity,
+        CASE WHEN $6='recommend' THEN row_number() OVER(ORDER BY md5(${ID}||$1::text),${ID}) ELSE 1 END::int AS round
       ${ELIGIBLE} AND i.archived_at<=$1::timestamptz
         AND ($2='' OR w.work_type=$2) AND ($3='' OR s.gu=$3)
         AND ($4='' OR s.name ILIKE '%'||$4||'%' OR s.gu ILIKE '%'||$4||'%' OR w.work_type ILIKE '%'||$4||'%')

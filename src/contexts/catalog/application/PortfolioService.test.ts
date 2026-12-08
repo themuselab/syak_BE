@@ -6,9 +6,9 @@ const query: PortfolioQuery={category:'',region:'',search:'',shopId:'',sort:'rec
 const row:PortfolioRow={id:'a'.repeat(32),shopId:'123',shopName:'샵',region:'강남구',category:'네일',
   shopMinPrice:10000,isPartner:true,s3Bucket:'approved',s3Key:`catalog-portfolios/instagram/123/${'a'.repeat(64)}.jpg`,
   sourceUrl:'https://www.instagram.com/p/example/',archivedAt:'2026-12-01T00:00:00.000001Z',round:1,affinity:3};
-test('does not represent crawled events as launched SYAK hot deals', async()=>{
+test.each(['deal','vacancy'] as const)('does not represent crawled data as launched owner offers: %s', async(collection)=>{
   const {service,repo}=fixture();
-  expect(await service.list({...query,collection:'deal'})).toMatchObject({items:[],nextCursor:null});
+  expect(await service.list({...query,collection})).toMatchObject({items:[],nextCursor:null});
   expect(repo.list).not.toHaveBeenCalled();
 });
 test('saved makeup interests are ignored without changing the stored profile', async()=>{

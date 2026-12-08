@@ -37,15 +37,15 @@ export class PortfolioService {
       shopImageUrl:isShopPhoto(row.shopImageUrl)?row.shopImageUrl:null,shopMinPrice:row.shopMinPrice,isPartner:row.isPartner,treatmentName:null,treatmentPrice:null,tags:[]};
   }
   async list(q: PortfolioQuery, cursor?: string, userId?: string) {
-    // SYAK campaigns are not launched. Crawled Naver has_event is not a bookable SYAK hot deal.
-    if (q.collection === 'deal') return { items: [], nextCursor: null, asOf: new Date().toISOString() };
+    // Owner-published slots and SYAK deals are not launched; crawled availability is not an owner offer.
+    if (q.collection === 'deal' || q.collection === 'vacancy') return { items: [], nextCursor: null, asOf: new Date().toISOString() };
     if(!this.secret) throw Errors.internal();
     const scope=this.scope(q,userId);
     const previous=cursor?this.decode(cursor,scope):undefined;
     const asOf=previous?.asOf??new Date(Math.floor(Date.now()/120000)*120000).toISOString();
     const interests=previous?.interests??(userId?await this.repository.interests(userId):q.interests);
     const query={...q,interests:interests.filter(x=>(PORTFOLIO_CATEGORIES as readonly string[]).includes(x)).slice(0,3)};
-    const cacheKey='portfolio:page:'+createHash('sha256').update(JSON.stringify([query,asOf,previous?.after])).digest('hex');
+    const cacheKey='portfolio:shuffle-v1:page:'+createHash('sha256').update(JSON.stringify([query,asOf,previous?.after])).digest('hex');
     // Slot availability and deal eligibility must be checked for every request.
     const pageCache=!q.collection||q.collection==='all'?this.cache:undefined;
     const cached=await pageCache?.get<PortfolioRow[]>(cacheKey);

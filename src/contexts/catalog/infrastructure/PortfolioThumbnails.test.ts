@@ -42,3 +42,16 @@ test('cached reads run concurrently while original decoding stays limited to two
   await Promise.all(work);
   expect(max).toBe(2);
 });
+
+test('approved revisions use a distinct cache key and never reuse the old face thumbnail',async()=>{
+  const sourceSha='a'.repeat(64),outputSha='b'.repeat(64);
+  const approved=`catalog-portfolios/redacted/123/${sourceSha}/${outputSha}.jpg`;
+  const derivative=`catalog-portfolio-thumbnails/redacted/v1/123/${sourceSha}/${outputSha}-480.webp`;
+  const store={read:jest.fn(async (k:string)=>Buffer.from(k===derivative?'approved':'old-face')),write:jest.fn()};
+  const thumbs=new PortfolioThumbnails(store);
+  expect((await thumbs.get(key)).toString()).toBe('old-face');
+  expect((await thumbs.get(approved)).toString()).toBe('approved');
+  expect(store.read).toHaveBeenLastCalledWith(derivative);
+  await expect(thumbs.get(approved.replace(outputSha,'../bad'))).rejects.toThrow('Invalid');
+  expect(store.read).toHaveBeenCalledTimes(2);
+});

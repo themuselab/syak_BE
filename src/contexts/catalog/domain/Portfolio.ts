@@ -11,6 +11,7 @@ export interface PortfolioRow extends PortfolioPosition {
   shopId: string; shopName: string; region: string; category: string;
   shopImageUrl?: string | null; shopMinPrice: number | null; isPartner: boolean; s3Bucket: string; s3Key: string;
   sourceUrl: string;
+  imageRevision?: string | null;
 }
 export interface PortfolioCard {
   id: string; shopId: string; shopName: string; region: string; category: string;

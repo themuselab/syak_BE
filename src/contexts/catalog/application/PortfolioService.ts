@@ -33,7 +33,7 @@ export class PortfolioService {
   private card(row: PortfolioRow): PortfolioCard {
     return {id:row.id,shopId:row.shopId,shopName:row.shopName,region:row.region,category:row.category,
       imageUrl:`/api/v1/portfolios/${row.id}/image`,sourceUrl:row.sourceUrl,archivedAt:row.archivedAt,
-      thumbnailUrl:this.thumbnails?`${this.imageCdn}/api/v1/portfolios/${row.id}/thumbnail/480`:undefined,
+      thumbnailUrl:this.thumbnails?`${this.imageCdn}/api/v1/portfolios/${row.id}/thumbnail/480${row.imageRevision?'/'+row.imageRevision:''}`:undefined,
       shopImageUrl:isShopPhoto(row.shopImageUrl)?row.shopImageUrl:null,shopMinPrice:row.shopMinPrice,isPartner:row.isPartner,treatmentName:null,treatmentPrice:null,tags:[]};
   }
   async list(q: PortfolioQuery, cursor?: string, userId?: string) {
@@ -71,14 +71,20 @@ export class PortfolioService {
   async image(id: string) {
     return this.signImage(await this.imageKey(id));
   }
-  async thumbnail(id: string) {
-    const key = await this.imageKey(id);
+  async thumbnail(id: string, revision?: string) {
+    const key = await this.imageKey(id,revision);
     if (!this.thumbnails) throw Errors.notFound();
     return this.thumbnails.get(key);
   }
-  private async imageKey(id: string) {
+  private async imageKey(id: string, revision?: string) {
     const row=await this.repository.find(id);
-    if(!row||!this.bucket||row.s3Bucket!==this.bucket||!/^catalog-portfolios\/instagram\/\d+\/[a-f0-9]{64}\.jpg$/.test(row.s3Key)||!row.s3Key.startsWith(`catalog-portfolios/instagram/${row.shopId}/`)) throw Errors.notFound();
+    if(!row||!this.bucket||row.s3Bucket!==this.bucket) throw Errors.notFound();
+    if(revision && revision!==row.imageRevision) throw Errors.notFound();
+    const original=/^catalog-portfolios\/instagram\/([0-9]+)\/([a-f0-9]{64})\.jpg$/.exec(row.s3Key);
+    const redacted=/^catalog-portfolios\/redacted\/([0-9]+)\/([a-f0-9]{64})\/([a-f0-9]{64})\.jpg$/.exec(row.s3Key);
+    const validOriginal=original && original[1]===row.shopId && !row.imageRevision;
+    const validRedacted=redacted && redacted[1]===row.shopId && redacted[3]===row.imageRevision && redacted[2]===row.id.split(':')[2];
+    if(!validOriginal&&!validRedacted) throw Errors.notFound();
     return row.s3Key;
   }
 }

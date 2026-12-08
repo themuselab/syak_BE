@@ -22,8 +22,12 @@ export class PortfolioThumbnails {
   constructor(private store: ThumbnailStore) {}
 
   get(original: string): Promise<Buffer> {
-    if (!/^catalog-portfolios\/instagram\/\d+\/[a-f0-9]{64}\.jpg$/.test(original)) return Promise.reject(new Error('Invalid portfolio key'));
-    const key = original.replace('catalog-portfolios/instagram/', 'catalog-portfolio-thumbnails/v1/').replace('.jpg', '-480.webp');
+    const plain=/^catalog-portfolios\/instagram\/\d+\/[a-f0-9]{64}\.jpg$/.test(original);
+    const redacted=/^catalog-portfolios\/redacted\/\d+\/[a-f0-9]{64}\/[a-f0-9]{64}\.jpg$/.test(original);
+    if (!plain&&!redacted) return Promise.reject(new Error('Invalid portfolio key'));
+    const key = plain
+      ? original.replace('catalog-portfolios/instagram/', 'catalog-portfolio-thumbnails/v1/').replace('.jpg', '-480.webp')
+      : original.replace('catalog-portfolios/redacted/', 'catalog-portfolio-thumbnails/redacted/v1/').replace('.jpg', '-480.webp');
     const cached = this.memory.get(key);
     if (cached) { this.memory.delete(key); this.memory.set(key, cached); return Promise.resolve(cached); }
     const existing = this.pending.get(key);

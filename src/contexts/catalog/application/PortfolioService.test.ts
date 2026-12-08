@@ -80,3 +80,47 @@ test('thumbnail delivery rechecks eligibility even when derivative is cached', a
   await expect(service.thumbnail(row.id)).rejects.toMatchObject({statusCode:404});
   expect(thumbnails.get).toHaveBeenCalledTimes(1);
 });
+
+const sourceSha='a'.repeat(64), outputSha='c'.repeat(64);
+const redactedRow:PortfolioRow={...row,id:`123:post:${sourceSha}`,imageRevision:outputSha,
+  s3Key:`catalog-portfolios/redacted/123/${sourceSha}/${outputSha}.jpg`};
+
+test('approved output keeps photo identity and supplies a revisioned thumbnail; legacy routes use current output',async()=>{
+  const {repo,sign}=fixture();repo.find.mockResolvedValue(redactedRow);
+  const thumbnails={get:jest.fn().mockResolvedValue(Buffer.from('redacted'))};
+  const service=new PortfolioService(repo,'secret','approved',sign,undefined,thumbnails,'https://images.example.com');
+  const card=await service.detail(redactedRow.id);
+  expect(card.id).toBe(redactedRow.id);
+  expect(card.thumbnailUrl).toBe(`https://images.example.com/api/v1/portfolios/${redactedRow.id}/thumbnail/480/${outputSha}`);
+  await service.image(redactedRow.id);
+  expect(sign).toHaveBeenCalledWith(redactedRow.s3Key);
+  await service.thumbnail(redactedRow.id);
+  await service.thumbnail(redactedRow.id,outputSha);
+  expect(thumbnails.get.mock.calls).toEqual([[redactedRow.s3Key],[redactedRow.s3Key]]);
+  await expect(service.thumbnail(redactedRow.id,'d'.repeat(64))).rejects.toMatchObject({statusCode:404});
+  expect(thumbnails.get).toHaveBeenCalledTimes(2);
+});
+
+test('redaction source, shop, revision and lookup failures never fall back to the original',async()=>{
+  const {repo,sign,service}=fixture();
+  for(const bad of [
+    {...redactedRow,s3Key:redactedRow.s3Key.replace('/123/','/456/')},
+    {...redactedRow,s3Key:redactedRow.s3Key.replace(sourceSha,'b'.repeat(64))},
+    {...redactedRow,imageRevision:'d'.repeat(64)},
+    {...redactedRow,s3Key:row.s3Key},
+  ]) {
+    repo.find.mockResolvedValueOnce(bad);
+    await expect(service.image(redactedRow.id)).rejects.toMatchObject({statusCode:404});
+  }
+  repo.find.mockRejectedValueOnce(new Error('DB unavailable'));
+  await expect(service.image(redactedRow.id)).rejects.toThrow('DB unavailable');
+  expect(sign).not.toHaveBeenCalled();
+});
+
+test('cached ranking immediately resolves a newly approved image revision',async()=>{
+  const {repo,sign}=fixture();
+  const cache={get:jest.fn().mockResolvedValue([{...redactedRow,s3Key:row.s3Key,imageRevision:null}]),set:jest.fn(),del:jest.fn()};
+  repo.findMany.mockResolvedValue([redactedRow]);
+  const service=new PortfolioService(repo,'secret','approved',sign,cache,{get:jest.fn()});
+  expect((await service.list(query)).items[0].thumbnailUrl).toContain(`/480/${outputSha}`);
+});

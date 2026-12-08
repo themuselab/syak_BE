@@ -7,6 +7,7 @@ import { PortfolioPosition, PortfolioQuery, PortfolioRow } from '../domain/Portf
 const ELIGIBLE = `FROM catalog_portfolio_images i
   JOIN catalog_portfolio_candidates c USING(shop_id,post_code,slide,sha256)
   JOIN catalog_portfolio_work_types w USING(shop_id,post_code,slide,sha256)
+  LEFT JOIN catalog_portfolio_redactions r ON r.shop_id=i.shop_id AND r.source_sha256=i.sha256
   JOIN (SELECT * FROM shops WHERE ${PUBLIC_SHOP_SQL}) s ON s.id=i.shop_id
   WHERE c.review_status='selected' AND w.work_type IN ('네일','헤어')
     AND s.category IS DISTINCT FROM '메이크업'
@@ -14,7 +15,8 @@ const ELIGIBLE = `FROM catalog_portfolio_images i
 const ID = `(i.shop_id||':'||i.post_code||':'||i.sha256)`;
 const FIELDS = `${ID} AS id, i.shop_id AS "shopId", s.name AS "shopName", COALESCE(s.gu,'') AS region,
   s.representative_image AS "shopImageUrl", w.work_type AS category, s.min_price AS "shopMinPrice", COALESCE(s.is_partner,false) AS "isPartner",
-  i.s3_bucket AS "s3Bucket", i.s3_key AS "s3Key", i.instagram_post_url AS "sourceUrl",
+  COALESCE(r.s3_bucket,i.s3_bucket) AS "s3Bucket", COALESCE(r.s3_key,i.s3_key) AS "s3Key",
+  r.output_sha256 AS "imageRevision", i.instagram_post_url AS "sourceUrl",
   to_char(i.archived_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS "archivedAt"`;
 
 export class PgPortfolioRepository implements IPortfolioRepository {
@@ -53,6 +55,7 @@ export class PgPortfolioRepository implements IPortfolioRepository {
       JOIN catalog_portfolio_images i USING(shop_id,post_code,slide,sha256)
       JOIN shops s ON s.id=i.shop_id
       JOIN catalog_portfolio_work_types w USING(shop_id,post_code,slide,sha256)
+      LEFT JOIN catalog_portfolio_redactions r ON r.shop_id=i.shop_id AND r.source_sha256=i.sha256
     ORDER BY p.round,p.affinity DESC,p."archivedAt" DESC,p.id`,
     [asOf,q.category,q.region,q.search,q.shopId,q.sort,q.interests,after?.round??null,after?.affinity??null,after?.archivedAt??null,after?.id??null,q.limit+1,q.collection??'all']);
     return rows;

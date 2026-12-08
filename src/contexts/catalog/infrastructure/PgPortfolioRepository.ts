@@ -8,7 +8,8 @@ const ELIGIBLE = `FROM catalog_portfolio_images i
   JOIN catalog_portfolio_candidates c USING(shop_id,post_code,slide,sha256)
   JOIN catalog_portfolio_work_types w USING(shop_id,post_code,slide,sha256)
   JOIN (SELECT * FROM shops WHERE ${PUBLIC_SHOP_SQL}) s ON s.id=i.shop_id
-  WHERE c.review_status='selected' AND w.work_type IN ('네일','헤어','메이크업')
+  WHERE c.review_status='selected' AND w.work_type IN ('네일','헤어')
+    AND s.category IS DISTINCT FROM '메이크업'
     AND i.shop_id NOT IN (SELECT shop_id FROM shop_suppressions WHERE shop_id IS NOT NULL)`;
 const ID = `(i.shop_id||':'||i.post_code||':'||i.sha256)`;
 const FIELDS = `${ID} AS id, i.shop_id AS "shopId", s.name AS "shopName", COALESCE(s.gu,'') AS region,
@@ -25,7 +26,7 @@ export class PgPortfolioRepository implements IPortfolioRepository {
         UNION ALL SELECT shop_id, 1 FROM shop_view_events
           WHERE user_id=$1 AND viewed_at>now()-interval '30 days'
       ) h JOIN shops s ON s.id=h.shop_id GROUP BY s.category
-    ) ranked WHERE category IN ('네일','헤어','메이크업') ORDER BY score DESC LIMIT 3`, [userId]);
+    ) ranked WHERE category IN ('네일','헤어') ORDER BY score DESC LIMIT 3`, [userId]);
     return rows.map(row => row.category);
   }
   async list(q: PortfolioQuery, asOf: string, after?: PortfolioPosition): Promise<PortfolioRow[]> {

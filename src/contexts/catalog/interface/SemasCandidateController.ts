@@ -5,7 +5,7 @@ import { Errors } from '../../../shared/errors/AppError';
 const PUBLIC_ID = /^MA[A-Z0-9]{1,38}$/;
 const HASH = /^[a-f0-9]{64}$/;
 const PLACE_ID = /^[0-9]{4,20}$/;
-const CATEGORIES = new Set(['네일아트,네일샵', '미용실', '남성전문미용실', '이용원', '메이크업']);
+const CATEGORIES = new Set(['네일아트,네일샵', '미용실', '남성전문미용실', '이용원']);
 const RETRY_DAYS: Record<string, number> = { no_match: 14, ambiguous: 7, unavailable: 1 };
 
 interface PlaceSnapshot {

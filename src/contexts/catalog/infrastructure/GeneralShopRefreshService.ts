@@ -1,15 +1,16 @@
 import { Pool } from 'pg';
 
-export const PRIMARY = ['네일','헤어','메이크업'];
+export const PRIMARY = ['네일','헤어'];
 export const GENERAL_BOOKING_OWNER = `(s.category = ANY($1::text[]) OR s.categories ?| $1::text[])
   AND s.id ~ '^[0-9]+$' AND s.biz_id IS NOT NULL AND g.metadata_outcome IS DISTINCT FROM 'category-review'
   AND (g.metadata_at IS NOT NULL OR s.detail->>'sourceCategory' = ANY(
-      ARRAY['네일아트,네일샵','메이크업','미용실','남성전문미용실','이용원'])
+      ARRAY['네일아트,네일샵','미용실','남성전문미용실','이용원'])
       OR EXISTS(SELECT 1 FROM semas_shop_candidates c WHERE c.active AND c.verified_place_id=s.id))`;
 const VERIFIED: Record<string,string> = {
-  '네일아트,네일샵':'네일', '메이크업':'메이크업','미용실':'헤어','남성전문미용실':'헤어','이용원':'헤어',
+  '네일아트,네일샵':'네일', '미용실':'헤어','남성전문미용실':'헤어','이용원':'헤어',
 };
 const ELIGIBLE = `s.is_partner IS NOT TRUE AND (s.category = ANY($1::text[]) OR s.categories ?| $1::text[])
+  AND s.category IS DISTINCT FROM '메이크업'
   AND s.id ~ '^[0-9]+$' AND NOT EXISTS (SELECT 1 FROM shop_suppressions x WHERE x.shop_id=s.id)`;
 type Entry = Record<string, any>;
 

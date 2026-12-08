@@ -23,6 +23,14 @@ test('rejects a mismatched Place identity before opening a DB transaction', asyn
     {body:{...body,place:{...place,url:'https://m.place.naver.com/place/678901/home'}}} as Request,response(),next);
   expect(next).toHaveBeenCalledWith(expect.any(Error)); expect(db.connect).not.toHaveBeenCalled();
 });
+test('a previously collected makeup Place cannot re-enter photo intake', async () => {
+  const db={connect:jest.fn()}, next=jest.fn();
+  await new SemasCandidateController(db as unknown as Pool).record(
+    {body:{...body,place:{...place,sourceCategory:'메이크업',snapshot:{reviews:[],photos:['https://ldb-phinf.pstatic.net/makeup.jpg']}}}} as Request,
+    response(),next);
+  expect(next).toHaveBeenCalledWith(expect.objectContaining({statusCode:400}));
+  expect(db.connect).not.toHaveBeenCalled();
+});
 test('late or repeated observation and inactive identities do not replace a verified place', async () => {
   for(const row of [{...candidate,verified_place_id:'123456'},{...candidate,checked_at:new Date(Date.now()+1000)},null]) {
     const query=jest.fn(async (sql:string) => ({rows:sql.startsWith('SELECT name') && row ? [row]:[]}));

@@ -7,9 +7,11 @@ import { Errors } from '../../../shared/errors/AppError';
 const MAX_BYTES = 8 * 1024 * 1024;
 const eligible = `NOT EXISTS (SELECT 1 FROM shop_suppressions x WHERE x.shop_id=p.shop_id)
   AND (EXISTS (SELECT 1 FROM shops s WHERE s.id=p.shop_id AND
-    (s.category IN ('네일','헤어','메이크업') OR s.categories ?| ARRAY['네일','헤어','메이크업']))
+    s.category IS DISTINCT FROM '메이크업' AND
+    (s.category IN ('네일','헤어') OR s.categories ?| ARRAY['네일','헤어']))
     OR (NOT EXISTS (SELECT 1 FROM shops s WHERE s.id=p.shop_id)
-      AND EXISTS (SELECT 1 FROM semas_shop_candidates c WHERE c.active AND c.verified_place_id=p.shop_id)))`;
+      AND EXISTS (SELECT 1 FROM semas_shop_candidates c WHERE c.active AND c.verified_place_id=p.shop_id
+        AND c.evidence->>'sourceCategory' IN ('네일아트,네일샵','미용실','남성전문미용실','이용원'))))`;
 const due = "p.s3_key IS NULL AND coalesce(p.retry_after,'-infinity')<=now()";
 const sourcePattern = /^https:\/\/(?:ldb-phinf|naverbooking-phinf)\.pstatic\.net\/[^\s\\#]+$/;
 

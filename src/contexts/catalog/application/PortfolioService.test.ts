@@ -11,6 +11,12 @@ test('does not represent crawled events as launched SYAK hot deals', async()=>{
   expect(await service.list({...query,collection:'deal'})).toMatchObject({items:[],nextCursor:null});
   expect(repo.list).not.toHaveBeenCalled();
 });
+test('saved makeup interests are ignored without changing the stored profile', async()=>{
+  const {service,repo}=fixture();
+  repo.interests.mockResolvedValue(['메이크업','헤어']);
+  await service.list(query,undefined,'user-a');
+  expect(repo.list.mock.calls[0][0].interests).toEqual(['헤어']);
+});
 function fixture(){
   const repo:jest.Mocked<IPortfolioRepository>={list:jest.fn().mockResolvedValue([row,{...row,id:'b'.repeat(32)}]),find:jest.fn().mockResolvedValue(row),findMany:jest.fn().mockResolvedValue([row]),interests:jest.fn().mockResolvedValue(['헤어'])};
   const sign=jest.fn().mockResolvedValue('signed');

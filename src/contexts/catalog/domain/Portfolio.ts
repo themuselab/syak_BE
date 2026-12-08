@@ -1,4 +1,5 @@
-export const PORTFOLIO_CATEGORIES = ['네일', '헤어', '메이크업'] as const;
+// Makeup shop records are retained, but their photos/category are no longer published.
+export const PORTFOLIO_CATEGORIES = ['네일', '헤어'] as const;
 export type PortfolioCategory = typeof PORTFOLIO_CATEGORIES[number];
 export interface PortfolioQuery {
   collection?: 'all' | 'vacancy' | 'deal';

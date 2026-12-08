@@ -37,6 +37,8 @@ export class PortfolioService {
       shopImageUrl:isShopPhoto(row.shopImageUrl)?row.shopImageUrl:null,shopMinPrice:row.shopMinPrice,isPartner:row.isPartner,treatmentName:null,treatmentPrice:null,tags:[]};
   }
   async list(q: PortfolioQuery, cursor?: string, userId?: string) {
+    // SYAK campaigns are not launched. Crawled Naver has_event is not a bookable SYAK hot deal.
+    if (q.collection === 'deal') return { items: [], nextCursor: null, asOf: new Date().toISOString() };
     if(!this.secret) throw Errors.internal();
     const scope=this.scope(q,userId);
     const previous=cursor?this.decode(cursor,scope):undefined;

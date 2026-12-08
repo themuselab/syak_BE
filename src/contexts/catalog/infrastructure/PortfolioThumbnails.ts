@@ -17,6 +17,8 @@ export class PortfolioThumbnails {
   private bytes = 0;
   private active = 0;
   private waiting: Array<() => void> = [];
+  private converting = 0;
+  private conversions: Array<() => void> = [];
   constructor(private store: ThumbnailStore) {}
 
   get(original: string): Promise<Buffer> {
@@ -33,17 +35,25 @@ export class PortfolioThumbnails {
   }
 
   private async load(key: string, original: string): Promise<Buffer> {
-    if (this.active >= 2) await new Promise<void>(resolve => this.waiting.push(resolve));
+    // Cached 10–30 KB derivatives need no decoder. Do not queue them behind CPU work.
+    if (this.active >= 8) await new Promise<void>(resolve => this.waiting.push(resolve));
     else this.active++;
     try {
       let body = await this.store.read(key);
       if (!body) {
-        const source = await this.store.read(original);
-        if (!source || source.length > MAX_INPUT) throw new Error('Portfolio source unavailable or too large');
-        body = await sharp(source, { limitInputPixels: 40_000_000, sequentialRead: true })
-          .rotate().resize({ width: 480, height: 720, fit: 'inside', withoutEnlargement: true })
-          .webp({ quality: 76, effort: 3 }).timeout({ seconds: 10 }).toBuffer();
-        await this.store.write(key, body);
+        if (this.converting >= 2) await new Promise<void>(resolve => this.conversions.push(resolve));
+        else this.converting++;
+        try {
+          const source = await this.store.read(original);
+          if (!source || source.length > MAX_INPUT) throw new Error('Portfolio source unavailable or too large');
+          body = await sharp(source, { limitInputPixels: 40_000_000, sequentialRead: true })
+            .rotate().resize({ width: 480, height: 720, fit: 'inside', withoutEnlargement: true })
+            .webp({ quality: 76, effort: 3 }).timeout({ seconds: 10 }).toBuffer();
+          await this.store.write(key, body);
+        } finally {
+          const next = this.conversions.shift();
+          if (next) next(); else this.converting--;
+        }
       }
       if (body.length <= MAX_CACHE) {
         while (this.bytes + body.length > MAX_CACHE && this.memory.size) {

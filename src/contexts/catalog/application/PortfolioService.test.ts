@@ -6,6 +6,11 @@ const query: PortfolioQuery={category:'',region:'',search:'',shopId:'',sort:'rec
 const row:PortfolioRow={id:'a'.repeat(32),shopId:'123',shopName:'샵',region:'강남구',category:'네일',
   shopMinPrice:10000,isPartner:true,s3Bucket:'approved',s3Key:`catalog-portfolios/instagram/123/${'a'.repeat(64)}.jpg`,
   sourceUrl:'https://www.instagram.com/p/example/',archivedAt:'2026-12-01T00:00:00.000001Z',round:1,affinity:3};
+test('does not represent crawled events as launched SYAK hot deals', async()=>{
+  const {service,repo}=fixture();
+  expect(await service.list({...query,collection:'deal'})).toMatchObject({items:[],nextCursor:null});
+  expect(repo.list).not.toHaveBeenCalled();
+});
 function fixture(){
   const repo:jest.Mocked<IPortfolioRepository>={list:jest.fn().mockResolvedValue([row,{...row,id:'b'.repeat(32)}]),find:jest.fn().mockResolvedValue(row),findMany:jest.fn().mockResolvedValue([row]),interests:jest.fn().mockResolvedValue(['헤어'])};
   const sign=jest.fn().mockResolvedValue('signed');

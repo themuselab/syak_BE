@@ -24,3 +24,21 @@ test('invalid paths never reach storage, and failures can be retried', async () 
   await expect(thumbs.get(key)).rejects.toThrow('unavailable');
   await expect(thumbs.get(key)).resolves.toEqual(Buffer.from('saved'));
 });
+
+test('cached reads run concurrently while original decoding stays limited to two', async () => {
+  const source=await sharp({create:{width:10,height:10,channels:3,background:'#fff'}}).jpeg().toBuffer();
+  let active=0, max=0, derivativeReads=0;
+  const store:ThumbnailStore={
+    async read(k){
+      if(k.includes('thumbnails')){derivativeReads++;return null;}
+      active++;max=Math.max(max,active);
+      await new Promise(r=>setTimeout(r,5));active--;return source;
+    },async write(){}
+  };
+  const thumbs=new PortfolioThumbnails(store);
+  const work=Array.from({length:8},(_,i)=>thumbs.get(key.replace('123/',`${100+i}/`)));
+  await Promise.resolve();
+  expect(derivativeReads).toBe(8);
+  await Promise.all(work);
+  expect(max).toBe(2);
+});

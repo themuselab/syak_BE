@@ -1,5 +1,4 @@
 import { Pool } from 'pg';
-import { GENERAL_BOOKING_OWNER, PRIMARY } from './GeneralShopRefreshService';
 import { PUBLIC_SHOP_SQL, isExcludedShop } from '../../../shared/catalog-exclusions';
 import { isNonSalonSourceCategory } from '../../../shared/catalog-source-category';
 
@@ -36,20 +35,8 @@ export class ShopSyncService {
 
   /** 스크래핑 대상 (biz_id 있는 샵) */
   async getTargets(legacy = false): Promise<Record<string, unknown>[]> {
-    if (legacy) {
-      const seed = await this.rds.query("SELECT to_regclass('public.semas_candidate_sync_state') AS name");
-      if (seed.rows[0]?.name) {
-        const ready = await this.rds.query('SELECT 1 FROM semas_candidate_sync_state WHERE singleton AND candidate_count>0');
-        if (ready.rowCount) {
-          const result = await this.rds.query(`SELECT s.id,s.biz_id,s.item_id,s.biz_type,s.item_ids,s.items FROM shops s
-            LEFT JOIN catalog_general_refresh g ON g.shop_id=s.id WHERE s.${PUBLIC_SHOP_SQL} AND s.biz_id IS NOT NULL
-            AND s.is_partner IS NOT TRUE AND NOT EXISTS (SELECT 1 FROM shop_suppressions x WHERE x.shop_id=s.id)
-            AND g.metadata_outcome IS DISTINCT FROM 'category-review'
-            AND NOT COALESCE((${GENERAL_BOOKING_OWNER}),FALSE) ORDER BY s.id`, [PRIMARY]);
-          return result.rows;
-        }
-      }
-    }
+    // Retired shards must never compete with the nationwide scheduler.
+    if (legacy) return [];
     const { rows } = await this.rds.query(
       `SELECT id, biz_id, item_id, biz_type, item_ids, items
        FROM shops WHERE ${PUBLIC_SHOP_SQL} AND biz_id IS NOT NULL

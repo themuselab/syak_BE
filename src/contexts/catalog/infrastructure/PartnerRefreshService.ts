@@ -16,7 +16,9 @@ export class PartnerRefreshService {
     const { rows } = await this.pool.query(
       `SELECT id, name, gu, category, categories, biz_id, item_id, biz_type, item_ids, items,
               detail->'_partnerRefresh' AS refresh
-       FROM shops WHERE is_partner = true
+       FROM shops WHERE is_partner = true AND ${PUBLIC_SHOP_SQL}
+         AND category IS DISTINCT FROM '메이크업'
+         AND NOT EXISTS (SELECT 1 FROM shop_suppressions x WHERE x.shop_id=shops.id)
          AND (COALESCE(detail->'_partnerRefresh'->>$3,''),id) > ($1,$2)
        ORDER BY COALESCE(detail->'_partnerRefresh'->>$3,''),id LIMIT 50`, [cursor.at, cursor.id, kind],
     );
@@ -46,7 +48,7 @@ export class PartnerRefreshService {
       await client.query('BEGIN');
       // Membership and source watermark are checked under the same row lock as replacement.
       const eligible = daily
-        ? `${PUBLIC_SHOP_SQL} AND is_partner IS NOT TRUE`
+        ? `${PUBLIC_SHOP_SQL} AND is_partner IS NOT TRUE AND category IS DISTINCT FROM '메이크업' AND NOT EXISTS (SELECT 1 FROM shop_suppressions x WHERE x.shop_id=shops.id)`
         : 'is_partner=true';
       const { rows } = await client.query(`SELECT detail FROM shops WHERE id=$1 AND ${eligible} FOR UPDATE`, [id]);
       const old = rows[0]?.detail ?? {};

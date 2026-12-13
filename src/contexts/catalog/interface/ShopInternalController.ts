@@ -60,12 +60,18 @@ export class ShopInternalController {
     } catch (err) { next(err); }
   };
 
+  crawlHealth = async (_req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      res.set('Cache-Control','private, no-store').json({groups:await this.general.health()});
+    } catch (error) { next(error); }
+  };
+
   generalTargets = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const {kind} = req.query;
       const part = Number(req.query.part), limit = Number(req.query.limit ?? 32);
-      if ((kind !== 'metadata' && kind !== 'slots') || !Number.isInteger(part) || part<0 || part>=8
-          || !Number.isInteger(limit) || limit<1 || limit>80) {
+      if ((kind !== 'metadata' && kind !== 'slots') || !Number.isInteger(part) || part<0 || part>8
+          || !Number.isInteger(limit) || limit<1 || limit>(part===8 ? 480 : 80)) {
         res.status(400).json({code:'VALIDATION_ERROR'}); return;
       }
       res.set('Cache-Control','private, no-store').json(await this.general.targets(kind,part,limit));

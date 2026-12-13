@@ -1,11 +1,13 @@
+import { PUBLIC_SHOP_SQL } from '../../../shared/catalog-exclusions';
 import { Pool } from 'pg';
 
 export const PRIMARY = ['네일','헤어'];
-export const GENERAL_BOOKING_OWNER = `(s.category = ANY($1::text[]) OR s.categories ?| $1::text[])
-  AND s.id ~ '^[0-9]+$' AND s.biz_id IS NOT NULL AND g.metadata_outcome IS DISTINCT FROM 'category-review'
-  AND (g.metadata_at IS NOT NULL OR s.detail->>'sourceCategory' = ANY(
-      ARRAY['네일아트,네일샵','미용실','남성전문미용실','이용원'])
-      OR EXISTS(SELECT 1 FROM semas_shop_candidates c WHERE c.active AND c.verified_place_id=s.id))`;
+// Scheduling is based on published booking capability, not the photo importer.
+const PUBLIC = `s.${PUBLIC_SHOP_SQL} AND s.category IS DISTINCT FROM '메이크업'
+  AND s.id ~ '^[0-9]+$' AND NOT EXISTS (SELECT 1 FROM shop_suppressions x WHERE x.shop_id=s.id)`;
+const BOOKABLE = `${PUBLIC} AND NULLIF(trim(s.biz_id),'') IS NOT NULL
+  AND (s.is_partner IS TRUE OR g.metadata_outcome IS DISTINCT FROM 'category-review')`;
+const ORDINARY = `s.is_partner IS NOT TRUE AND ${BOOKABLE} AND s.category IS DISTINCT FROM $1::text`;
 const VERIFIED: Record<string,string> = {
   '네일아트,네일샵':'네일', '미용실':'헤어','남성전문미용실':'헤어','이용원':'헤어',
 };
@@ -35,33 +37,60 @@ function union(old: unknown, fresh: Entry[], key: (v: Entry) => string): Entry[]
 export class GeneralShopRefreshService {
   constructor(private readonly db: Pool) {}
 
+  async health() {
+    const { rows } = await this.db.query(`
+      WITH observations AS (
+        SELECT s.is_partner IS TRUE partner,
+          CASE WHEN s.is_partner IS TRUE THEN s.detail->'_partnerRefresh'->>'slots'
+            ELSE s.detail->'_dailySlotRefresh'->>'observedAt' END::timestamptz AS checked,
+          g.slot_attempt_at attempted, s.id
+        FROM shops s LEFT JOIN catalog_general_refresh g ON g.shop_id=s.id
+        WHERE ${BOOKABLE}
+      )
+      SELECT partner,count(*)::int targets,
+        count(*) FILTER (WHERE checked > now()-interval '24 hours')::int updated_day,
+        count(*) FILTER (WHERE checked > now()-CASE WHEN partner THEN interval '30 minutes' ELSE interval '26 hours' END)::int fresh,
+        count(*) FILTER (WHERE NOT partner AND attempted > now()-interval '24 hours')::int attempts_day,
+        max(checked) last_success,
+        count(*) FILTER (WHERE EXISTS(SELECT 1 FROM slots t WHERE t.shop_id=o.id
+          AND t.source='scraper' AND (t.status IS NULL OR t.status NOT IN ('reserved','expired'))
+          AND t.date >= (now() AT TIME ZONE 'Asia/Seoul')::date AND t.date + t.start_time > now() AT TIME ZONE 'Asia/Seoul'
+          AND catalog_slot_is_fresh(t.shop_id,t.source,t.verified_at)))::int open_shops
+      FROM observations o GROUP BY partner ORDER BY partner DESC`);
+    return rows;
+  }
+
   async targets(kind: 'slots'|'metadata', part: number, limit: number) {
-    // Existing published shops and newly imported shops are the source of truth.
-    // An unrelated candidate-import checkpoint must not stop their refresh queue.
     const slots = kind === 'slots';
     const last = slots ? 'g.slot_attempt_at' : 'g.metadata_attempt_at';
-    const wanted = '(s.today_open IS TRUE OR EXISTS(SELECT 1 FROM favorites f WHERE f.shop_id=s.id))';
-    const due = slots ? "interval '15 minutes'" : `CASE WHEN ${wanted} THEN interval '6 hours' ELSE interval '7 days' END`;
-    const params = [PRIMARY,part,limit];
     const result = await this.db.query(`
-      WITH due AS (
-        SELECT s.id,s.category,s.categories,s.biz_id,s.item_id,s.biz_type,s.item_ids,s.items,
-          ${last} AS attempted,g.availability_notice,s.detail->'_dailySlotRefresh'->>'noticeStatus' AS notice_status,
-          ${wanted} AS wanted
+      WITH candidates AS MATERIALIZED (
+        SELECT s.id,${last} AS attempted,
+          CASE
+            WHEN EXISTS(SELECT 1 FROM favorites f WHERE f.shop_id=s.id)
+              OR EXISTS(SELECT 1 FROM reservation_click_events r WHERE r.shop_id=s.id AND r.clicked_at>now()-interval '7 days') THEN 0
+            WHEN EXISTS(SELECT 1 FROM shop_view_events v WHERE v.shop_id=s.id AND v.viewed_at>now()-interval '24 hours') THEN 1
+            WHEN s.today_open IS TRUE OR EXISTS(SELECT 1 FROM catalog_portfolio_images i WHERE i.shop_id=s.id) THEN 2
+            ELSE 3 END AS tier
         FROM shops s LEFT JOIN catalog_general_refresh g ON g.shop_id=s.id
-        WHERE ${ELIGIBLE} AND ((hashtext(s.id)::bigint & 2147483647) % 8)=$2
-          AND (${last} IS NULL OR ${last}<now()-${due})
-          ${slots ? 'AND '+GENERAL_BOOKING_OWNER : ''}
-      ), fast AS (
-        SELECT * FROM due WHERE wanted ORDER BY attempted ASC NULLS FIRST,id LIMIT ($3::int / 2)
-      ), fair AS (
-        SELECT d.* FROM due d WHERE NOT EXISTS(SELECT 1 FROM fast f WHERE f.id=d.id)
-        ORDER BY attempted ASC NULLS FIRST,id LIMIT ($3::int-(SELECT count(*) FROM fast))
+        WHERE ${slots ? ORDINARY : ELIGIBLE} AND ($2::int=8 OR ((hashtext(s.id)::bigint & 2147483647) % 8)=$2)
+      ), due AS (
+        SELECT *,tier<2 AS wanted FROM candidates
+        WHERE attempted IS NULL OR attempted < now() - CASE
+          WHEN NOT $4 THEN CASE WHEN tier<2 THEN interval '6 hours' ELSE interval '7 days' END
+          WHEN tier=0 THEN interval '30 minutes' WHEN tier=1 THEN interval '2 hours'
+          WHEN tier=2 THEN interval '6 hours' ELSE interval '24 hours' END
+      ), ranked AS (
+        SELECT *,row_number() OVER (PARTITION BY wanted ORDER BY attempted NULLS FIRST,id) AS position
+        FROM due
       )
-      SELECT * FROM (
-        SELECT *,row_number() OVER (ORDER BY attempted NULLS FIRST,id) AS position,0 AS lane FROM fast
-        UNION ALL SELECT *,row_number() OVER (ORDER BY attempted NULLS FIRST,id),1 FROM fair
-      ) combined ORDER BY position,lane`,params);
+      SELECT r.*, CASE WHEN wanted THEN 0 ELSE 1 END AS lane,
+        s.category,s.categories,s.biz_id,s.item_id,s.biz_type,s.item_ids,s.items,
+        g.availability_notice,s.detail->'_dailySlotRefresh'->>'noticeStatus' AS notice_status
+      FROM ranked r JOIN shops s ON s.id=r.id LEFT JOIN catalog_general_refresh g ON g.shop_id=r.id
+      WHERE position <= $3
+      ORDER BY position,lane`,
+      [slots ? '메이크업' : PRIMARY,part,limit,slots]);
     return {ready:true,targets:result.rows};
   }
 
@@ -88,7 +117,7 @@ export class GeneralShopRefreshService {
     try {
       await client.query('BEGIN');
       const res = await client.query(`SELECT s.category,s.categories,s.detail,s.biz_id,s.biz_type,s.item_ids,s.items FROM shops s
-        WHERE ${ELIGIBLE} AND s.id=$2 FOR UPDATE`,[PRIMARY,id]);
+        WHERE ${kind==='slots' ? 's.is_partner IS NOT TRUE AND s.category IS DISTINCT FROM $1::text AND '+PUBLIC : ELIGIBLE} AND s.id=$2 FOR UPDATE`,[kind==='slots' ? '메이크업' : PRIMARY,id]);
       if (!res.rowCount) { await client.query('ROLLBACK'); return {applied:false}; }
       const current = res.rows[0];
       const column = kind==='slots' ? 'slot' : 'metadata';

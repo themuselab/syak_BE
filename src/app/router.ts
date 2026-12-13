@@ -46,6 +46,7 @@ export function buildRouter(controllers: Controllers): Router {
   router.get('/internal/slots/open-now', requireInternalKey, controllers.slotSync.openNowHandler); // 초록핀 재계산용
   router.get('/internal/shops/source-backoff', requireInternalKey, controllers.shopInternal.sourceBackoff);
   router.post('/internal/shops/source-backoff', requireInternalKey, controllers.shopInternal.sourceBackoff);
+  router.get('/internal/shops/crawl-health', requireInternalKey, controllers.shopInternal.crawlHealth);
   router.get('/internal/shops/public-metadata', requireInternalKey, controllers.shopInternal.generalTargets);
   router.post('/internal/shops/public-metadata', requireInternalKey, controllers.shopInternal.generalRecord);
   router.post('/internal/shops/request-budget', requireInternalKey, controllers.shopInternal.generalReserve);

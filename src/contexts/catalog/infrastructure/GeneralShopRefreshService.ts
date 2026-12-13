@@ -1,3 +1,4 @@
+import { NON_SALON_CATEGORIES } from '../../../shared/catalog-source-category';
 import { PUBLIC_SHOP_SQL } from '../../../shared/catalog-exclusions';
 import { Pool } from 'pg';
 
@@ -7,7 +8,8 @@ const PUBLIC = `s.${PUBLIC_SHOP_SQL} AND s.category IS DISTINCT FROM '메이크�
   AND s.id ~ '^[0-9]+$' AND NOT EXISTS (SELECT 1 FROM shop_suppressions x WHERE x.shop_id=s.id)`;
 const BOOKABLE = `${PUBLIC} AND NULLIF(trim(s.biz_id),'') IS NOT NULL
   AND (s.is_partner IS TRUE OR g.metadata_outcome IS DISTINCT FROM 'category-review')`;
-const ORDINARY = `s.is_partner IS NOT TRUE AND ${BOOKABLE} AND s.category IS DISTINCT FROM $1::text`;
+const ORDINARY = `s.is_partner IS NOT TRUE AND ${BOOKABLE}
+  AND NOT (COALESCE(s.detail->>'sourceCategory','')=ANY($1::text[]))`;
 const VERIFIED: Record<string,string> = {
   '네일아트,네일샵':'네일', '미용실':'헤어','남성전문미용실':'헤어','이용원':'헤어',
 };
@@ -37,6 +39,24 @@ function union(old: unknown, fresh: Entry[], key: (v: Entry) => string): Entry[]
 export class GeneralShopRefreshService {
   constructor(private readonly db: Pool) {}
 
+  // Only aggregate counts leave the private API. A duplicate booking ID can be
+  // legitimate, so these checks never remove shops or media.
+  async audit() {
+    const { rows } = await this.db.query(`
+      SELECT count(*)::int shops,
+        count(*) FILTER (WHERE s.min_price>0)::int priced,
+        count(*) FILTER (WHERE NULLIF(s.detail->>'instagram','') IS NOT NULL)::int instagram,
+        count(*) FILTER (WHERE EXISTS (SELECT 1 FROM catalog_portfolio_images i WHERE i.shop_id=s.id))::int archived,
+        count(*) FILTER (WHERE g.metadata_outcome='category-review' OR s.detail->>'sourceCategory'=ANY($1::text[]))::int category_review,
+        count(*) FILTER (WHERE g.metadata_outcome='unavailable')::int unavailable,
+        count(*) FILTER (WHERE s.biz_id IS NOT NULL AND s.item_id IS NULL AND coalesce(to_jsonb(s.item_ids),'[]'::jsonb)='[]'::jsonb)::int missing_item,
+        (SELECT count(*)::int FROM (SELECT biz_id FROM shops WHERE NULLIF(trim(biz_id),'') IS NOT NULL
+          GROUP BY biz_id HAVING count(*)>1) shared) shared_ids,
+        (SELECT count(*)::int FROM catalog_business_photo_intake WHERE s3_key IS NOT NULL) place_archived
+      FROM shops s LEFT JOIN catalog_general_refresh g ON g.shop_id=s.id WHERE ${PUBLIC}`, [[...NON_SALON_CATEGORIES]]);
+    return rows[0];
+  }
+
   async health() {
     const { rows } = await this.db.query(`
       WITH observations AS (
@@ -45,7 +65,7 @@ export class GeneralShopRefreshService {
             ELSE s.detail->'_dailySlotRefresh'->>'observedAt' END::timestamptz AS checked,
           g.slot_attempt_at attempted, s.id
         FROM shops s LEFT JOIN catalog_general_refresh g ON g.shop_id=s.id
-        WHERE ${BOOKABLE}
+        WHERE ${BOOKABLE} AND NOT (COALESCE(s.detail->>'sourceCategory','')=ANY($1::text[]))
       )
       SELECT partner,count(*)::int targets,
         count(*) FILTER (WHERE checked > now()-interval '24 hours')::int updated_day,
@@ -56,7 +76,7 @@ export class GeneralShopRefreshService {
           AND t.source='scraper' AND (t.status IS NULL OR t.status NOT IN ('reserved','expired'))
           AND t.date >= (now() AT TIME ZONE 'Asia/Seoul')::date AND t.date + t.start_time > now() AT TIME ZONE 'Asia/Seoul'
           AND catalog_slot_is_fresh(t.shop_id,t.source,t.verified_at)))::int open_shops
-      FROM observations o GROUP BY partner ORDER BY partner DESC`);
+      FROM observations o GROUP BY partner ORDER BY partner DESC`,[[...NON_SALON_CATEGORIES]]);
     return rows;
   }
 
@@ -90,7 +110,7 @@ export class GeneralShopRefreshService {
       FROM ranked r JOIN shops s ON s.id=r.id LEFT JOIN catalog_general_refresh g ON g.shop_id=r.id
       WHERE position <= $3
       ORDER BY position,lane`,
-      [slots ? '메이크업' : PRIMARY,part,limit,slots]);
+      [slots ? [...NON_SALON_CATEGORIES] : PRIMARY,part,limit,slots]);
     return {ready:true,targets:result.rows};
   }
 
@@ -117,7 +137,7 @@ export class GeneralShopRefreshService {
     try {
       await client.query('BEGIN');
       const res = await client.query(`SELECT s.category,s.categories,s.detail,s.biz_id,s.biz_type,s.item_ids,s.items FROM shops s
-        WHERE ${kind==='slots' ? 's.is_partner IS NOT TRUE AND s.category IS DISTINCT FROM $1::text AND '+PUBLIC : ELIGIBLE} AND s.id=$2 FOR UPDATE`,[kind==='slots' ? '메이크업' : PRIMARY,id]);
+        WHERE ${kind==='slots' ? `s.is_partner IS NOT TRUE AND NOT (coalesce(s.detail->>'sourceCategory','')=ANY($1::text[])) AND ${PUBLIC}` : ELIGIBLE} AND s.id=$2 FOR UPDATE`,[kind==='slots' ? [...NON_SALON_CATEGORIES] : PRIMARY,id]);
       if (!res.rowCount) { await client.query('ROLLBACK'); return {applied:false}; }
       const current = res.rows[0];
       const column = kind==='slots' ? 'slot' : 'metadata';

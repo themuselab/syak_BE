@@ -1,3 +1,4 @@
+import { NON_SALON_CATEGORIES, isNonSalonSourceCategory } from '../../../shared/catalog-source-category';
 import { Pool } from 'pg';
 import { PUBLIC_SHOP_SQL } from '../../../shared/catalog-exclusions';
 import { ICacheService } from '../../../shared/cache/ICacheService';
@@ -18,9 +19,10 @@ export class PartnerRefreshService {
               detail->'_partnerRefresh' AS refresh
        FROM shops WHERE is_partner = true AND ${PUBLIC_SHOP_SQL}
          AND category IS DISTINCT FROM '메이크업'
+         AND NOT (COALESCE(detail->>'sourceCategory','')=ANY($4::text[]))
          AND NOT EXISTS (SELECT 1 FROM shop_suppressions x WHERE x.shop_id=shops.id)
          AND (COALESCE(detail->'_partnerRefresh'->>$3,''),id) > ($1,$2)
-       ORDER BY COALESCE(detail->'_partnerRefresh'->>$3,''),id LIMIT 50`, [cursor.at, cursor.id, kind],
+       ORDER BY COALESCE(detail->'_partnerRefresh'->>$3,''),id LIMIT 50`, [cursor.at, cursor.id, kind,[...NON_SALON_CATEGORIES]],
     );
     const interval = { slots: 180_000, events: 1_800_000, details: 21_600_000 }[kind];
     return rows.map(r => { const at = Date.parse(r.refresh?.[kind] ?? ''); return { ...r, due: !Number.isFinite(at) || Date.now() - at >= interval }; });
@@ -52,6 +54,10 @@ export class PartnerRefreshService {
         : 'is_partner=true';
       const { rows } = await client.query(`SELECT detail FROM shops WHERE id=$1 AND ${eligible} FOR UPDATE`, [id]);
       const old = rows[0]?.detail ?? {};
+      if (kind === 'slots' && isNonSalonSourceCategory(old.sourceCategory)) {
+        await client.query('ROLLBACK');
+        return {applied:false,newSlots:[]};
+      }
       const lastObserved = daily ? old._dailySlotRefresh?.observedAt : old._partnerRefresh?.[kind];
       const otherSlotObservation = daily ? old._partnerRefresh?.slots : old._dailySlotRefresh?.observedAt;
       if (!rows.length || Date.parse(lastObserved ?? '') >= observed

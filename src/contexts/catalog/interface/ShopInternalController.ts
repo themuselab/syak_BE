@@ -60,9 +60,10 @@ export class ShopInternalController {
     } catch (err) { next(err); }
   };
 
-  crawlHealth = async (_req: Request, res: Response, next: NextFunction): Promise<void> => {
+  crawlHealth = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      res.set('Cache-Control','private, no-store').json({groups:await this.general.health()});
+      res.set('Cache-Control','private, no-store').json(
+        req.query.audit === '1' ? {audit:await this.general.audit()} : {groups:await this.general.health()});
     } catch (error) { next(error); }
   };
 

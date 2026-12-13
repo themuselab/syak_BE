@@ -2,7 +2,7 @@
  * Do not infer a business type from words in its name or menu.
  * Missing/unknown categories remain eligible for individual review.
  */
-const NON_SALON_CATEGORIES = new Set([
+export const NON_SALON_CATEGORIES = new Set([
   '화장품,향수', '기능성화장품', '미용기기,재료', '건강,의료용품', '미용교육',
   '미용학원', '평생,사회교육원', '교육원,교육센터', '전문건설업', '방수공사', '배관,냉난방공사', '기업',
   '한의원', '피부과', '성형외과', '치과', '산부인과', '가정의학과',

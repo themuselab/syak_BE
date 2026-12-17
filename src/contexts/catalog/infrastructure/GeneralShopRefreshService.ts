@@ -3,7 +3,9 @@ import { PUBLIC_SHOP_SQL } from '../../../shared/catalog-exclusions';
 import { Pool } from 'pg';
 
 export const PRIMARY = ['네일','헤어'];
-// Scheduling is based on published booking capability, not the photo importer.
+const FEED_PHOTOS = `SELECT DISTINCT c.shop_id FROM catalog_portfolio_candidates c
+  JOIN catalog_portfolio_work_types w USING(shop_id,post_code,slide,sha256)
+  WHERE c.review_status='selected' AND w.work_type IN ('네일','헤어','반영구') UNION SELECT shop_id FROM partner_public_photos`;
 const PUBLIC = `s.${PUBLIC_SHOP_SQL} AND s.category IS DISTINCT FROM '메이크업'
   AND s.id ~ '^[0-9]+$' AND NOT EXISTS (SELECT 1 FROM shop_suppressions x WHERE x.shop_id=s.id)`;
 const BOOKABLE = `${PUBLIC} AND NULLIF(trim(s.biz_id),'') IS NOT NULL
@@ -90,19 +92,23 @@ export class GeneralShopRefreshService {
             WHEN EXISTS(SELECT 1 FROM favorites f WHERE f.shop_id=s.id)
               OR EXISTS(SELECT 1 FROM reservation_click_events r WHERE r.shop_id=s.id AND r.clicked_at>now()-interval '7 days') THEN 0
             WHEN EXISTS(SELECT 1 FROM shop_view_events v WHERE v.shop_id=s.id AND v.viewed_at>now()-interval '24 hours') THEN 1
-            WHEN s.today_open IS TRUE OR EXISTS(SELECT 1 FROM catalog_portfolio_images i WHERE i.shop_id=s.id) THEN 2
+            WHEN ${slots ? 'fp.shop_id IS NOT NULL' : 's.today_open IS TRUE'} THEN 2
             ELSE 3 END AS tier
         FROM shops s LEFT JOIN catalog_general_refresh g ON g.shop_id=s.id
-        WHERE ${slots ? ORDINARY : ELIGIBLE} AND ($2::int=8 OR ((hashtext(s.id)::bigint & 2147483647) % 8)=$2)
+        ${slots ? `LEFT JOIN (${FEED_PHOTOS}) fp ON fp.shop_id=s.id` : ''}
+        WHERE ${slots ? ORDINARY : ELIGIBLE}
+        ${slots ? `AND (s.category IN ('네일','헤어','반영구') OR fp.shop_id IS NOT NULL)` : ''} AND ($2::int=8 OR ((hashtext(s.id)::bigint & 2147483647) % 8)=$2)
       ), due AS (
         SELECT *,tier<2 AS wanted FROM candidates
         WHERE attempted IS NULL OR attempted < now() - CASE
           WHEN NOT $4 THEN CASE WHEN tier<2 THEN interval '6 hours' ELSE interval '7 days' END
-          WHEN tier=0 THEN interval '30 minutes' WHEN tier=1 THEN interval '2 hours'
+          WHEN tier<2 THEN interval '30 minutes'
           WHEN tier=2 THEN interval '6 hours' ELSE interval '24 hours' END
+      ), queues AS (
+        SELECT *,row_number() OVER (PARTITION BY wanted,($4 AND tier=3) ORDER BY attempted NULLS FIRST,id) AS queue_pos FROM due
       ), ranked AS (
-        SELECT *,row_number() OVER (PARTITION BY wanted ORDER BY attempted NULLS FIRST,id) AS position
-        FROM due
+        SELECT *,row_number() OVER (PARTITION BY wanted ORDER BY queue_pos * CASE WHEN $4 AND tier=3 THEN 9 ELSE 1 END,tier,id) AS position
+        FROM queues
       )
       SELECT r.*, CASE WHEN wanted THEN 0 ELSE 1 END AS lane,
         s.category,s.categories,s.biz_id,s.item_id,s.biz_type,s.item_ids,s.items,

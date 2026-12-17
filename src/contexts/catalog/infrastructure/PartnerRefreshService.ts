@@ -19,12 +19,15 @@ export class PartnerRefreshService {
               detail->'_partnerRefresh' AS refresh
        FROM shops WHERE is_partner = true AND ${PUBLIC_SHOP_SQL}
          AND category IS DISTINCT FROM '메이크업'
+         AND ($3<>'slots' OR category IN ('네일','헤어','반영구') OR EXISTS (
+           SELECT 1 FROM catalog_portfolio_candidates c JOIN catalog_portfolio_work_types w USING(shop_id,post_code,slide,sha256)
+           WHERE c.shop_id=shops.id AND c.review_status='selected' AND w.work_type IN ('네일','헤어','반영구')))
          AND NOT (COALESCE(detail->>'sourceCategory','')=ANY($4::text[]))
          AND NOT EXISTS (SELECT 1 FROM shop_suppressions x WHERE x.shop_id=shops.id)
          AND (COALESCE(detail->'_partnerRefresh'->>$3,''),id) > ($1,$2)
        ORDER BY COALESCE(detail->'_partnerRefresh'->>$3,''),id LIMIT 50`, [cursor.at, cursor.id, kind,[...NON_SALON_CATEGORIES]],
     );
-    const interval = { slots: 180_000, events: 1_800_000, details: 21_600_000 }[kind];
+    const interval = { slots: 600_000, events: 1_800_000, details: 21_600_000 }[kind];
     return rows.map(r => { const at = Date.parse(r.refresh?.[kind] ?? ''); return { ...r, due: !Number.isFinite(at) || Date.now() - at >= interval }; });
   }
 

@@ -882,6 +882,19 @@ export class AdminController {
         return null;
       });
 
+    const coverage=await this.rds.query(`WITH photos AS (
+      SELECT DISTINCT c.shop_id FROM catalog_portfolio_candidates c
+      JOIN catalog_portfolio_work_types w USING(shop_id,post_code,slide,sha256)
+      WHERE c.review_status='selected' AND w.work_type IN ('네일','헤어','반영구')
+      UNION SELECT shop_id FROM partner_public_photos
+    ), available AS (
+      SELECT shop_id FROM slots WHERE source='scraper' AND status='waiting'
+        AND date=(now() AT TIME ZONE 'Asia/Seoul')::date
+        AND start_time>(now() AT TIME ZONE 'Asia/Seoul')::time AND created_at>=now()-interval '24 hours'
+      UNION SELECT shop_id FROM partner_live_slots
+    ) SELECT count(*)::int photos,count(a.shop_id)::int available FROM photos p LEFT JOIN available a USING(shop_id)
+      WHERE NOT EXISTS (SELECT 1 FROM shop_suppressions x WHERE x.shop_id=p.shop_id)`)
+      .then(r=>r.rows[0]).catch(()=>null);
     const [
       newUsers, totalUsers, newFavorites, totalFavorites, views, viewers,
       notifSent, notifUnread, regionUsers, pushDevices,
@@ -970,7 +983,7 @@ export class AdminController {
         activePartners, partnerShops,
         ownerSlots: { reserved: ownerSlotsReserved, reservedLabel: '실제 예약 완료(사장님 표시 기준)' },
       },
-      catalog: { shops: totalShops, openSlots },
+      catalog: { shops: totalShops, openSlots, coverage },
     });
   };
 

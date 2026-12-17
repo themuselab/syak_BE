@@ -14,7 +14,7 @@ const COLS = `
   to_char(end_time,   'HH24:MI') AS end_time,
   COALESCE(service_items, '{}') AS service_items,
   ${STATUS_EXPR} AS status,
-  recipient_count, reserved_amount, reserved_customer,
+  service_price, discount_pct, recipient_count, reserved_amount, reserved_customer,
   owner_id, created_at`;
 
 const mapRow = (r: Record<string, unknown>): OwnerSlot => ({
@@ -25,6 +25,7 @@ const mapRow = (r: Record<string, unknown>): OwnerSlot => ({
   endTime:          (r.end_time as string) ?? null,
   serviceItems:     (r.service_items as string[]) ?? [],
   status:           r.status as OwnerSlot['status'],
+  servicePrice: r.service_price == null ? null : Number(r.service_price), discountPct: Number(r.discount_pct ?? 0),
   recipientCount:   Number(r.recipient_count ?? 0),
   reservedAmount:   r.reserved_amount == null ? null : Number(r.reserved_amount),
   reservedCustomer: (r.reserved_customer as string) ?? null,
@@ -54,10 +55,10 @@ export class PgOwnerSlotRepository implements IOwnerSlotRepository {
 
   async create(shopId: string, ownerId: string, dto: CreateSlotDto): Promise<OwnerSlot> {
     const { rows } = await this.pool.query(
-      `INSERT INTO slots (shop_id, date, start_time, end_time, service_items, source, owner_id, status)
-       VALUES ($1, $2, $3, $4, $5, 'owner', $6, 'waiting')
+      `INSERT INTO slots (shop_id, date, start_time, end_time, service_items, source, owner_id, status, service_price, discount_pct)
+       VALUES ($1, $2, $3, $4, $5, 'owner', $6, 'waiting',$7,$8)
        RETURNING ${COLS}`,
-      [shopId, dto.date, dto.startTime, dto.endTime ?? null, dto.serviceItems ?? [], ownerId],
+      [shopId, dto.date, dto.startTime, dto.endTime ?? null, dto.serviceItems ?? [], ownerId,dto.servicePrice??null,dto.discountPct??0],
     );
     return mapRow(rows[0]);
   }
@@ -65,6 +66,8 @@ export class PgOwnerSlotRepository implements IOwnerSlotRepository {
   async update(id: number, dto: UpdateSlotDto): Promise<OwnerSlot> {
     const sets: string[] = [];
     const params: unknown[] = [id];
+    if(dto.servicePrice!==undefined){params.push(dto.servicePrice);sets.push('service_price=$'+params.length);}
+    if(dto.discountPct!==undefined){params.push(dto.discountPct);sets.push('discount_pct=$'+params.length);}
     if (dto.date)              { params.push(dto.date);            sets.push(`date          = $${params.length}`); }
     if (dto.startTime)         { params.push(dto.startTime);       sets.push(`start_time    = $${params.length}`); }
     if (dto.endTime !== undefined)     { params.push(dto.endTime);      sets.push(`end_time      = $${params.length}`); }

@@ -34,18 +34,16 @@ export class PortfolioService {
     return {id:row.id,shopId:row.shopId,shopName:row.shopName,region:row.region,category:row.category,
       imageUrl:`/api/v1/portfolios/${row.id}/image`,sourceUrl:row.sourceUrl,archivedAt:row.archivedAt,
       thumbnailUrl:this.thumbnails?`${this.imageCdn}/api/v1/portfolios/${row.id}/thumbnail/480${row.imageRevision?'/'+row.imageRevision:''}`:undefined,
-      shopImageUrl:isShopPhoto(row.shopImageUrl)?row.shopImageUrl:null,shopMinPrice:row.shopMinPrice,isPartner:row.isPartner,treatmentName:null,treatmentPrice:null,tags:[]};
+      shopImageUrl:isShopPhoto(row.shopImageUrl)?row.shopImageUrl:null,shopMinPrice:row.shopMinPrice,isPartner:row.isPartner,offer:row.offer,treatmentName:row.treatmentName??null,treatmentPrice:row.treatmentPrice??null,tags:[]};
   }
   async list(q: PortfolioQuery, cursor?: string, userId?: string) {
-    // Owner-published slots and SYAK deals are not launched; crawled availability is not an owner offer.
-    if (q.collection === 'deal' || q.collection === 'vacancy') return { items: [], nextCursor: null, asOf: new Date().toISOString() };
     if(!this.secret) throw Errors.internal();
     const scope=this.scope(q,userId);
     const previous=cursor?this.decode(cursor,scope):undefined;
     const asOf=previous?.asOf??new Date(Math.floor(Date.now()/120000)*120000).toISOString();
     const interests=previous?.interests??(userId?await this.repository.interests(userId):q.interests);
     const query={...q,interests:interests.filter(x=>(PORTFOLIO_CATEGORIES as readonly string[]).includes(x)).slice(0,3)};
-    const cacheKey='portfolio:shuffle-v1:page:'+createHash('sha256').update(JSON.stringify([query,asOf,previous?.after])).digest('hex');
+    const cacheKey='portfolio:owner-v2:page:'+createHash('sha256').update(JSON.stringify([query,asOf,previous?.after])).digest('hex');
     // Slot availability and deal eligibility must be checked for every request.
     const pageCache=!q.collection||q.collection==='all'?this.cache:undefined;
     const cached=await pageCache?.get<PortfolioRow[]>(cacheKey);
@@ -84,7 +82,9 @@ export class PortfolioService {
     const redacted=/^catalog-portfolios\/redacted\/([0-9]+)\/([a-f0-9]{64})\/([a-f0-9]{64})\.jpg$/.exec(row.s3Key);
     const validOriginal=original && original[1]===row.shopId && !row.imageRevision;
     const validRedacted=redacted && redacted[1]===row.shopId && redacted[3]===row.imageRevision && redacted[2]===row.id.split(':')[2];
-    if(!validOriginal&&!validRedacted) throw Errors.notFound();
+    const ownerId=row.id.split(':')[1];
+    const validOwner=/^owner_[a-f0-9-]{36}$/.test(ownerId) && !row.imageRevision && row.s3Key===`catalog-portfolios/owner/${row.shopId}/${ownerId.slice(6)}/${row.id.split(':')[2]}.jpg`;
+    if(!validOriginal&&!validRedacted&&!validOwner) throw Errors.notFound();
     return row.s3Key;
   }
 }

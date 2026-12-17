@@ -14,7 +14,8 @@ export function ownerRouter(
   const router = Router();
 
   // ── 인증 ─────────────────────────────────────────────────────
-  router.post('/auth/:provider',         auth.login);                              // SO-001
+  router.post('/auth/member', requireOwnerAuth, auth.me);
+  router.post('/auth/:provider(kakao|naver|apple)',         auth.login);                              // SO-001
   router.post('/auth/token/refresh',     auth.refresh);                            // SO-001a
   router.post('/auth/sign-out',          requireOwnerAuth, auth.logout);
   router.post('/auth/code',              requireOwnerAuth, auth.linkByCode);       // SO-002

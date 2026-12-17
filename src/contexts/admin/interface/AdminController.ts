@@ -198,7 +198,8 @@ export class AdminController {
   // ── 사장님 연동 해제 ──────────────────────────────────────────
   unlinkOwner = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      await this.rds.query(`UPDATE owner_accounts SET shop_id = NULL WHERE id = $1`, [req.params.ownerId]);
+      await this.rds.query(`WITH removed AS (UPDATE owner_accounts SET shop_id = NULL WHERE id = $1 RETURNING id)
+      UPDATE slots SET status='expired' WHERE owner_id IN (SELECT id FROM removed) AND source='owner' AND status IN ('waiting','notified')`, [req.params.ownerId]);
       void this.sse.pushNow();
       res.json({ ok: true });
     } catch (err) { next(err); }

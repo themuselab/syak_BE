@@ -1,5 +1,5 @@
 // Makeup shop records are retained, but their photos/category are no longer published.
-export const PORTFOLIO_CATEGORIES = ['네일', '헤어'] as const;
+export const PORTFOLIO_CATEGORIES = ['네일', '헤어', '반영구'] as const;
 export type PortfolioCategory = typeof PORTFOLIO_CATEGORIES[number];
 export interface PortfolioQuery {
   collection?: 'all' | 'vacancy' | 'deal';
@@ -11,11 +11,14 @@ export interface PortfolioRow extends PortfolioPosition {
   shopId: string; shopName: string; region: string; category: string;
   shopImageUrl?: string | null; shopMinPrice: number | null; isPartner: boolean; s3Bucket: string; s3Key: string;
   sourceUrl: string;
+  offer?: {name:string|null;price:number|null;discount:number;time:string;date:string}|null;
+  treatmentName?:string|null; treatmentPrice?:number|null;
   imageRevision?: string | null;
 }
 export interface PortfolioCard {
   id: string; shopId: string; shopName: string; region: string; category: string;
   imageUrl: string; thumbnailUrl?: string; sourceUrl: string; archivedAt: string;
   shopImageUrl?: string | null; shopMinPrice: number | null; isPartner: boolean;
-  treatmentName: null; treatmentPrice: null; tags: string[];
+  offer?: {name:string|null;price:number|null;discount:number;time:string;date:string}|null;
+  treatmentName: string|null; treatmentPrice: number|null; tags: string[];
 }

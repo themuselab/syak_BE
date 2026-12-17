@@ -6,10 +6,19 @@ const query: PortfolioQuery={category:'',region:'',search:'',shopId:'',sort:'rec
 const row:PortfolioRow={id:'a'.repeat(32),shopId:'123',shopName:'샵',region:'강남구',category:'네일',
   shopMinPrice:10000,isPartner:true,s3Bucket:'approved',s3Key:`catalog-portfolios/instagram/123/${'a'.repeat(64)}.jpg`,
   sourceUrl:'https://www.instagram.com/p/example/',archivedAt:'2026-12-01T00:00:00.000001Z',round:1,affinity:3};
-test.each(['deal','vacancy'] as const)('does not represent crawled data as launched owner offers: %s', async(collection)=>{
+test('vacancy asks for current owner offers on every load',async()=>{
   const {service,repo}=fixture();
+  repo.list.mockResolvedValue([]);
+  await service.list({...query,collection:'vacancy'});
+  await service.list({...query,collection:'vacancy'});
+  expect(repo.list).toHaveBeenCalledTimes(2);
+  expect(repo.list.mock.calls[0][0].collection).toBe('vacancy');
+});
+test.each(['deal'] as const)('does not represent crawled data as launched owner offers: %s', async(collection)=>{
+  const {service,repo}=fixture();
+  repo.list.mockResolvedValue([]);
   expect(await service.list({...query,collection})).toMatchObject({items:[],nextCursor:null});
-  expect(repo.list).not.toHaveBeenCalled();
+  expect(repo.list.mock.calls[0][0].collection).toBe('deal');
 });
 test('saved makeup interests are ignored without changing the stored profile', async()=>{
   const {service,repo}=fixture();

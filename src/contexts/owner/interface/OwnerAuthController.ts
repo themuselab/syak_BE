@@ -52,7 +52,7 @@ export class OwnerAuthController {
     }
     try {
       const result = await this.linkShop.execute(req.owner!.sub, code);
-      this.setCookies(res, result.token);
+      if(req.get('x-syak-member')!=='1')this.setCookies(res, result.token);
       void getAdminSSE()?.pushNow(); // 샵 연동 즉시 관리자 대시보드 갱신
       res.json({ shopId: result.shopId });
     } catch (err) {

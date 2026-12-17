@@ -1,3 +1,6 @@
+import { partnerOperations } from './partner-operations';
+import { searchBanners } from './search-banners';
+import { partnerApplications } from './partner-applications';
 import { getRdsPool } from '../shared/lib/database';
 import { PortfolioService } from '../contexts/catalog/application/PortfolioService';
 import { PortfolioThumbnails, s3ThumbnailStore } from '../contexts/catalog/infrastructure/PortfolioThumbnails';
@@ -128,6 +131,9 @@ export interface Controllers {
   notification: NotificationController;
   slotAlert: SlotAlertController;
   user: UserController;
+  partnerOperations: ReturnType<typeof partnerOperations>;
+  searchBanners: ReturnType<typeof searchBanners>;
+  partnerApplications: ReturnType<typeof partnerApplications>;
   ownerAuth: OwnerAuthController;
   ownerInternal: OwnerInternalController;
   ownerSlots: OwnerSlotsController;
@@ -301,6 +307,9 @@ export function buildDependencies(): AppDependencies {
     notification: notificationController,
     slotAlert: slotAlertController,
     user: userController,
+    partnerOperations: partnerOperations(rds),
+    searchBanners: searchBanners(rds),
+    partnerApplications: partnerApplications(rds),
     ownerAuth: ownerAuthController,
     ownerInternal: ownerInternalController,
     ownerSlots: ownerSlotsController,

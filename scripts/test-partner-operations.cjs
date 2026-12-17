@@ -54,6 +54,7 @@ async function start() {
  insert into shops values('123','예쁜 네일','은평구','{"roadAddress":"서울 은평구 샥로 10 (테스트 매장)"}',false,'네일',35000,null,false);
  create table users(id uuid primary key,nickname text,profile_image text,status text default 'active');insert into users(id,nickname) values('${user}','샥 테스트');create table owner_accounts(id uuid primary key default gen_random_uuid(),shop_id text unique,nickname text,profile_image text);
 
+ alter table shops add lat float, add lng float, add review_count int;
  create table slots(id serial, shop_id text,date date,start_time time,end_time time,service_items text[],source text,owner_id uuid,status text,recipient_count int,reserved_amount int,reserved_customer text,created_at timestamptz default now());
  create table catalog_portfolio_images(shop_id text,post_code text,slide int,sha256 text,archived_at timestamptz,s3_bucket text,s3_key text,instagram_post_url text);
  create table catalog_portfolio_redactions(shop_id text,source_sha256 text,s3_bucket text,s3_key text,output_sha256 text);

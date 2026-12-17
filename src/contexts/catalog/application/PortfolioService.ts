@@ -1,3 +1,4 @@
+import { interpret } from '../domain/Recommendation';
 import { isShopPhoto } from '../domain/ShopPhotos';
 import { createHash, createHmac, timingSafeEqual } from 'crypto';
 import { Errors } from '../../../shared/errors/AppError';
@@ -5,7 +6,7 @@ import { ICacheService } from '../../../shared/cache/ICacheService';
 import { IPortfolioRepository } from '../ports/IPortfolioRepository';
 import { PORTFOLIO_CATEGORIES, PortfolioCard, PortfolioPosition, PortfolioQuery, PortfolioRow } from '../domain/Portfolio';
 
-type Cursor = { v: 1; asOf: string; scope: string; interests: string[]; after: PortfolioPosition };
+type Cursor = { v: 1; asOf: string; scope: string; interests: string[]; anchorShop?: string; after: PortfolioPosition };
 export class PortfolioService {
   private readonly pending = new Map<string, Promise<PortfolioRow[]>>();
   constructor(private readonly repository: IPortfolioRepository, private readonly secret: string,
@@ -34,18 +35,23 @@ export class PortfolioService {
     return {id:row.id,shopId:row.shopId,shopName:row.shopName,region:row.region,category:row.category,
       imageUrl:`/api/v1/portfolios/${row.id}/image`,sourceUrl:row.sourceUrl,archivedAt:row.archivedAt,
       thumbnailUrl:this.thumbnails?`${this.imageCdn}/api/v1/portfolios/${row.id}/thumbnail/480${row.imageRevision?'/'+row.imageRevision:''}`:undefined,
-      shopImageUrl:isShopPhoto(row.shopImageUrl)?row.shopImageUrl:null,shopMinPrice:row.shopMinPrice,isPartner:row.isPartner,offer:row.offer,treatmentName:row.treatmentName??null,treatmentPrice:row.treatmentPrice??null,tags:[]};
+      shopImageUrl:isShopPhoto(row.shopImageUrl)?row.shopImageUrl:null,shopMinPrice:row.shopMinPrice,isPartner:row.isPartner,matchTime:row.matchTime,offer:row.offer,treatmentName:row.treatmentName??null,treatmentPrice:row.treatmentPrice??null,tags:[]};
   }
   async list(q: PortfolioQuery, cursor?: string, userId?: string) {
     if(!this.secret) throw Errors.internal();
     const scope=this.scope(q,userId);
     const previous=cursor?this.decode(cursor,scope):undefined;
     const asOf=previous?.asOf??new Date(Math.floor(Date.now()/120000)*120000).toISOString();
-    const interests=previous?.interests??(userId?await this.repository.interests(userId):q.interests);
+    const intent=interpret(q);
+    if(intent.unsupported) return {items:[],nextCursor:null,asOf,answer:intent.unsupported};
+    q=intent.query;
+    const history=previous || !userId || q.sort==='latest' ? [] : await this.repository.interests(userId);
+    const interests=previous?.interests??(history.length?history:q.interests);
+    if(previous && (q.anchorShop || previous.anchorShop))q={...q,anchorShop:previous.anchorShop};
     const query={...q,interests:interests.filter(x=>(PORTFOLIO_CATEGORIES as readonly string[]).includes(x)).slice(0,3)};
-    const cacheKey='portfolio:owner-v2:page:'+createHash('sha256').update(JSON.stringify([query,asOf,previous?.after])).digest('hex');
+    const cacheKey='portfolio:personal-v1:page:'+createHash('sha256').update(JSON.stringify([query,asOf,previous?.after])).digest('hex');
     // Slot availability and deal eligibility must be checked for every request.
-    const pageCache=!q.collection||q.collection==='all'?this.cache:undefined;
+    const pageCache=(!q.collection||q.collection==='all')&&!q.requireSlot&&!q.search&&q.maxPrice==null&&!q.anchorShop?this.cache:undefined;
     const cached=await pageCache?.get<PortfolioRow[]>(cacheKey);
     let rows = cached;
     if (!rows) {
@@ -59,11 +65,11 @@ export class PortfolioService {
     }
     const page=rows.slice(0,q.limit);
     const last=page[page.length-1];
-    const nextCursor=rows.length>q.limit&&last?this.encode({v:1,scope,asOf,interests:query.interests,
+    const nextCursor=rows.length>q.limit&&last?this.encode({v:1,scope,asOf,interests:query.interests,anchorShop:q.anchorShop,
       after:{round:last.round,affinity:last.affinity,archivedAt:last.archivedAt,id:last.id}}):null;
     // Cached ranking is short-lived, but suppression/review and shop metadata are always live.
     const current=cached?new Map((await this.repository.findMany(page.map(row=>row.id))).map(row=>[row.id,row])):null;
-    return {items:page.flatMap(row=>{const value=current?current.get(row.id):row;return value?[this.card(value)]:[];}),nextCursor,asOf};
+    return {items:page.flatMap(row=>{const value=current?current.get(row.id):row;return value?[this.card(value)]:[];}),nextCursor,asOf,answer:intent.summary};
   }
   async detail(id: string) { const row=await this.repository.find(id); if(!row)throw Errors.notFound(); return this.card(row); }
   async image(id: string) {

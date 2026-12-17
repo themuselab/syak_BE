@@ -19,7 +19,9 @@ export function portfolioRouter(service: PortfolioService): Router {
       if(!['all','vacancy','deal'].includes(collection))throw Errors.validation({field:'collection'});
       if(category&&!(PORTFOLIO_CATEGORIES as readonly string[]).includes(category))throw Errors.validation({field:'category'});
       if(!['recommend','latest'].includes(sort)||!Number.isInteger(limit)||limit<1||limit>48)throw Errors.validation();
-      const query:PortfolioQuery={category,collection:collection as PortfolioQuery['collection'],sort:sort as PortfolioQuery['sort'],region:text(req,'region',40),
+      const anchorShop=text(req,'anchorShop',30);
+      if(anchorShop && !/^\d+$/.test(anchorShop))throw Errors.validation({field:'anchorShop'});
+      const query:PortfolioQuery={category,anchorShop,collection:collection as PortfolioQuery['collection'],sort:sort as PortfolioQuery['sort'],region:text(req,'region',40),
         search:text(req,'search',80),shopId:text(req,'shopId',30),interests:text(req,'interests').split(',').filter(Boolean),limit};
       res.set('Cache-Control','private, no-store');
       res.json(await service.list(query,text(req,'cursor',4096)||undefined,req.user?.sub));

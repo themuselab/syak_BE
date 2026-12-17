@@ -67,7 +67,8 @@ export class GeneralShopRefreshService {
             ELSE s.detail->'_dailySlotRefresh'->>'observedAt' END::timestamptz AS checked,
           g.slot_attempt_at attempted, s.id
         FROM shops s LEFT JOIN catalog_general_refresh g ON g.shop_id=s.id
-        WHERE ${BOOKABLE} AND NOT (COALESCE(s.detail->>'sourceCategory','')=ANY($1::text[]))
+        WHERE (s.category IN ('네일','헤어','반영구') OR s.id IN (${FEED_PHOTOS}))
+          AND ${BOOKABLE} AND NOT (COALESCE(s.detail->>'sourceCategory','')=ANY($1::text[]))
       )
       SELECT partner,count(*)::int targets,
         count(*) FILTER (WHERE checked > now()-interval '24 hours')::int updated_day,

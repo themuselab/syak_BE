@@ -187,10 +187,10 @@ export class PgPortfolioRepository implements IPortfolioRepository {
       FROM partner_live_slots
       UNION ALL
       SELECT shop_id,to_char(start_time,'HH24:MI'),date::text,
-        CASE WHEN created_at>=now()-interval '6 hours' THEN 0.7 WHEN created_at>=now()-interval '12 hours' THEN 0.45 ELSE 0.2 END,
+        CASE WHEN verified_at>=now()-interval '6 hours' THEN 0.7 WHEN verified_at>=now()-interval '12 hours' THEN 0.45 ELSE 0.2 END,
         false,NULL,0,NULL FROM slots WHERE source='scraper' AND status='waiting'
         AND date=(now() AT TIME ZONE 'Asia/Seoul')::date AND start_time>(now() AT TIME ZONE 'Asia/Seoul')::time
-        AND created_at>=now()-interval '24 hours'`);
+        AND verified_at>=now()-interval '24 hours' AND catalog_slot_is_fresh(shop_id,source,verified_at)`);
     const picked=rankPhotos(photos,shops,slots,this.clickRates(),q,asOf,after);
     // Always resolve current publication, redaction and suppression state before returning a card.
     const current=new Map((await this.findMany(picked.map(p=>p.id))).map(row=>[row.id,row]));

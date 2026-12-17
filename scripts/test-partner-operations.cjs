@@ -55,7 +55,8 @@ async function start() {
  create table users(id uuid primary key,nickname text,profile_image text,status text default 'active');insert into users(id,nickname) values('${user}','샥 테스트');create table owner_accounts(id uuid primary key default gen_random_uuid(),shop_id text unique,nickname text,profile_image text);
 
  alter table shops add lat float, add lng float, add review_count int;
- create table slots(id serial, shop_id text,date date,start_time time,end_time time,service_items text[],source text,owner_id uuid,status text,recipient_count int,reserved_amount int,reserved_customer text,created_at timestamptz default now());
+ create function catalog_slot_is_fresh(text,text,timestamptz) returns boolean language sql as 'select $3 is not null';
+ create table slots(id serial, verified_at timestamptz, shop_id text,date date,start_time time,end_time time,service_items text[],source text,owner_id uuid,status text,recipient_count int,reserved_amount int,reserved_customer text,created_at timestamptz default now());
  create table catalog_portfolio_images(shop_id text,post_code text,slide int,sha256 text,archived_at timestamptz,s3_bucket text,s3_key text,instagram_post_url text);
  create table catalog_portfolio_redactions(shop_id text,source_sha256 text,s3_bucket text,s3_key text,output_sha256 text);
  create table shop_suppressions(shop_id text);

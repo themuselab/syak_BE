@@ -890,7 +890,8 @@ export class AdminController {
     ), available AS (
       SELECT shop_id FROM slots WHERE source='scraper' AND status='waiting'
         AND date=(now() AT TIME ZONE 'Asia/Seoul')::date
-        AND start_time>(now() AT TIME ZONE 'Asia/Seoul')::time AND created_at>=now()-interval '24 hours'
+        AND start_time>(now() AT TIME ZONE 'Asia/Seoul')::time AND verified_at>=now()-interval '24 hours'
+        AND catalog_slot_is_fresh(shop_id,source,verified_at)
       UNION SELECT shop_id FROM partner_live_slots
     ) SELECT count(*)::int photos,count(a.shop_id)::int available FROM photos p LEFT JOIN available a USING(shop_id)
       WHERE NOT EXISTS (SELECT 1 FROM shop_suppressions x WHERE x.shop_id=p.shop_id)`)

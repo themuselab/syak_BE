@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction } from 'express';
 import { OwnerJwtTokenService } from '../../contexts/owner/infrastructure/OwnerJwtTokenService';
 import { getRdsPool } from '../lib/database';
+import { PUBLIC_SHOP_SQL } from '../catalog-exclusions';
 import { requireAuth } from './auth.middleware';
 import { Errors } from '../errors/AppError';
 
@@ -42,7 +43,9 @@ export function requireOwnerAuth(
       }
       account = (
         await db.query(
-          "SELECT o.id,o.shop_id FROM owner_accounts o JOIN users u ON u.id=o.consumer_id WHERE o.consumer_id=$1 AND u.status IS DISTINCT FROM 'banned'",
+          `SELECT o.id,s.id AS shop_id FROM owner_accounts o JOIN users u ON u.id=o.consumer_id
+           LEFT JOIN (SELECT id FROM shops WHERE is_partner AND ${PUBLIC_SHOP_SQL}) s ON s.id=o.shop_id
+           WHERE o.consumer_id=$1 AND u.status IS DISTINCT FROM 'banned'`,
           [userId],
         )
       ).rows[0];

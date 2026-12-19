@@ -97,9 +97,13 @@ async function start() {
     .set('origin', 'https://invalid.example')
     .send({})
     .expect(401);
+  const access = () => test.get('/member/shop-access').set('cookie', 'syak_access=' + tok);
+  await test.get('/member/shop-access').expect(401);
+  await access().expect(200, { allowed: false });
   const me = (await member(test.post('/auth/member')).send({}).expect(200))
     .body;
   assert.equal(me.shopId, null);
+  await access().expect(200, { allowed: false });
   await member(test.get(owner + 'services')).expect(400);
   await member(test.post(ops + 'grant'))
     .send({ user, shop: '123' })
@@ -110,6 +114,11 @@ async function start() {
   await admin(test.post(ops + 'grant'))
     .send({ user, shop: '123' })
     .expect(409);
+  await access().expect(200, { allowed: true });
+  await db.query("UPDATE shops SET is_partner=false WHERE id='123'");
+  await access().expect(200, { allowed: false });
+  await member(test.get(owner + 'services')).expect(400);
+  await db.query("UPDATE shops SET is_partner=true WHERE id='123'");
   await member(test.post(owner + 'hide'))
     .send({ ids: ['456:wrong:shop'] })
     .expect(400);

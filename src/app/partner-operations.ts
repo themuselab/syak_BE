@@ -1,3 +1,4 @@
+import { requireAuth } from '../shared/middleware/auth.middleware';
 import { Router, Request, Response, RequestHandler } from 'express';
 import type { Pool } from 'pg';
 import { createHash, randomUUID } from 'crypto';
@@ -44,6 +45,18 @@ export function partnerOperations(db: Pool) {
     }
     next();
   };
+  router.get('/member/shop-access', guard, requireAuth, handle(async (req, res) => {
+    if (!req.user || 'role' in req.user) return res.sendStatus(403);
+    const result = await db.query(
+      `SELECT EXISTS (
+        SELECT 1 FROM owner_accounts o
+        JOIN users u ON u.id=o.consumer_id
+        JOIN (SELECT id FROM shops WHERE is_partner AND ${PUBLIC_SHOP_SQL}) s ON s.id=o.shop_id
+        WHERE u.id=$1 AND u.status IS DISTINCT FROM 'banned'
+      ) AS allowed`, [req.user.sub],
+    );
+    res.json({ allowed: result.rows[0]?.allowed === true });
+  }));
   router.use(own, guard, requireOwnerAuth, requireLinkedShop);
   router.use(admin, guard, requireAdminAuth);
   router.get(

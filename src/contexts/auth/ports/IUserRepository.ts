@@ -23,5 +23,7 @@ export interface IUserRepository {
   saveRefreshToken(userId: string, token: string, expiresAt: Date): Promise<void>;
   findRefreshToken(token: string): Promise<RefreshTokenRecord | null>;
   deleteRefreshToken(token: string): Promise<void>;
+  /** 교체된 토큰을 until까지만 유효하게 줄이고, 이 유저의 이미 만료된 토큰을 정리한다 */
+  retireRefreshToken(userId: string, token: string, until: Date): Promise<void>;
   deleteAllRefreshTokens(userId: string): Promise<void>;
 }

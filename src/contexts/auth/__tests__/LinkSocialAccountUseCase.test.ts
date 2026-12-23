@@ -15,6 +15,7 @@ function makeRepo(overrides: Partial<IUserRepository> = {}): IUserRepository {
     saveRefreshToken: jest.fn(),
     findRefreshToken: jest.fn(),
     deleteRefreshToken: jest.fn(),
+    retireRefreshToken: jest.fn().mockResolvedValue(undefined),
     deleteAllRefreshTokens: jest.fn(),
     ...overrides,
   };

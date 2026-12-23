@@ -27,7 +27,7 @@ test('saved makeup interests are ignored without changing the stored profile', a
   expect(repo.list.mock.calls[0][0].interests).toEqual(['헤어']);
 });
 function fixture(){
-  const repo:jest.Mocked<IPortfolioRepository>={list:jest.fn().mockResolvedValue([row,{...row,id:'b'.repeat(32)}]),find:jest.fn().mockResolvedValue(row),findMany:jest.fn().mockResolvedValue([row]),interests:jest.fn().mockResolvedValue(['헤어'])};
+  const repo:jest.Mocked<IPortfolioRepository>={list:jest.fn().mockResolvedValue([row,{...row,id:'b'.repeat(32)}]),dealShops:jest.fn().mockResolvedValue([]),find:jest.fn().mockResolvedValue(row),findMany:jest.fn().mockResolvedValue([row]),interests:jest.fn().mockResolvedValue(['헤어'])};
   const sign=jest.fn().mockResolvedValue('signed');
   return {repo,sign,service:new PortfolioService(repo,'test-secret','approved',sign)};
 }

@@ -13,6 +13,7 @@ function makeRepo(): IUserRepository {
     saveRefreshToken: jest.fn(),
     findRefreshToken: jest.fn(),
     deleteRefreshToken: jest.fn(),
+    retireRefreshToken: jest.fn().mockResolvedValue(undefined),
     deleteAllRefreshTokens: jest.fn().mockResolvedValue(undefined),
   };
 }

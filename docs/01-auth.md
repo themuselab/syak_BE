@@ -139,6 +139,7 @@ Set-Cookie: syak_refresh=<token>; HttpOnly; Path=/api/v1/auth/token/refresh; Max
 ### Response (204)
 
 body 없음. 응답 헤더에 새 쿠키가 설정됩니다.
+교체된 기존 리프레시 토큰은 60초 동안만 더 유효합니다(여러 탭의 동시 갱신, 응답 유실 대비).
 
 ```
 Set-Cookie: syak_access=<새_JWT>; HttpOnly; Max-Age=900

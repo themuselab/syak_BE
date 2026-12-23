@@ -95,6 +95,15 @@ export class PgUserRepository implements IUserRepository {
     await this.pool.query('DELETE FROM refresh_tokens WHERE token = $1', [token]);
   }
 
+  async retireRefreshToken(userId: string, token: string, until: Date): Promise<void> {
+    // LEAST: 유예 중 다시 쓰여도 유효 시간이 늘어나지 않는다.
+    await this.pool.query(
+      'UPDATE refresh_tokens SET expires_at = LEAST(expires_at, $2) WHERE token = $1',
+      [token, until],
+    );
+    await this.pool.query('DELETE FROM refresh_tokens WHERE user_id = $1 AND expires_at < NOW()', [userId]);
+  }
+
   async deleteAllRefreshTokens(userId: string): Promise<void> {
     await this.pool.query('DELETE FROM refresh_tokens WHERE user_id = $1', [userId]);
   }

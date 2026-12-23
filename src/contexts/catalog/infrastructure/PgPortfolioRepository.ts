@@ -1,4 +1,5 @@
 import { weights as w, responseScores } from '../domain/Recommendation';
+import { inRegion, regionSql } from '../domain/Region';
 import { Pool } from 'pg';
 import { PUBLIC_SHOP_SQL } from '../../../shared/catalog-exclusions';
 import { IPortfolioRepository } from '../ports/IPortfolioRepository';
@@ -42,7 +43,7 @@ const valid=(s?:Shop)=>s && s.lat>=33 && s.lat<=39 && s.lng>=124 && s.lng<=132;
 function center(shops:Map<string,Shop>,q:PortfolioQuery){
   if(!q.region)return shops.get(q.anchorShop||'');
   let lat=0,lng=0,n=0;
-  for(const s of shops.values())if(s.gu===q.region&&valid(s)){lat+=Number(s.lat);lng+=Number(s.lng);n++;}
+  for(const s of shops.values())if(inRegion(s.gu,q.region)&&valid(s)){lat+=Number(s.lat);lng+=Number(s.lng);n++;}
   return n?{lat:lat/n,lng:lng/n}:undefined;
 }
 function slotPrice(s?:Slot){return s?.price?Math.round(s.price*(100-s.discount)/100):null;}
@@ -70,7 +71,7 @@ export function rankPhotos(photos:Photo[],shops:Map<string,Shop>,slots:Slot[],ra
   for(const p of photos){
     if(p.at>cutoff||(q.category&&p.category!==q.category)||(q.shopId&&q.shopId!==p.shop))continue;
     const s=shops.get(p.shop);
-    if(!s||(q.region&&s.gu!==q.region))continue;
+    if(!s||!inRegion(s.gu,q.region))continue;
     if(search&&![s.name,s.gu,p.category,p.name].some(v=>v?.toLowerCase().includes(search)))continue;
     const b=best.get(p.shop);
     if(required&&!b)continue;
@@ -174,11 +175,12 @@ export class PgPortfolioRepository implements IPortfolioRepository {
   }
   async list(q: PortfolioQuery, asOf: string, after?: PortfolioPosition):Promise<PortfolioRow[]>{
     if(q.shopId && !q.requireSlot && !q.maxPrice && (!q.collection || q.collection==='all')){
+      const region=regionSql(q.region);
       const {rows}=await this.db.query<PortfolioRow>(`SELECT ${FIELDS},1 AS round,0 AS affinity ${ELIGIBLE}
-        AND i.shop_id=$1 AND i.archived_at<=$2 AND ($3='' OR i.work_type=$3) AND ($4='' OR s.gu=$4)
+        AND i.shop_id=$1 AND i.archived_at<=$2 AND ($3='' OR i.work_type=$3) AND ($4='' OR s.gu=ANY($9::text[]) OR s.gu LIKE $10::text)
         AND ($5='' OR s.name ILIKE '%'||$5||'%' OR i.work_type ILIKE '%'||$5||'%')
         AND ($6::timestamptz IS NULL OR i.archived_at<$6 OR (i.archived_at=$6 AND ${ID}>$7))
-        ORDER BY i.archived_at DESC,${ID} LIMIT $8`,[q.shopId,asOf,q.category,q.region,q.search,after?.archivedAt??null,after?.id??'',q.limit+1]);
+        ORDER BY i.archived_at DESC,${ID} LIMIT $8`,[q.shopId,asOf,q.category,q.region,q.search,after?.archivedAt??null,after?.id??'',q.limit+1,region.labels,region.prefix]);
       return rows;
     }
     const {photos,shops}=await this.catalog();
@@ -205,6 +207,13 @@ export class PgPortfolioRepository implements IPortfolioRepository {
       const offer=slot?.direct?{name:slot.name,price:slot.price,discount:slot.discount,time:slot.time,date:slot.date}:null;
       return [{...row,round,affinity,offer,matchTime:q.requireSlot&&slot&&!slot.direct?slot.time:null}];
     });
+  }
+  /** Same eligibility as the feed's deal collection: a live owner discount with a price and a public photo. */
+  async dealShops(): Promise<{region:string|null;count:number}[]> {
+    const {rows}=await this.db.query<{region:string|null;count:number}>(`SELECT s.gu AS region,count(DISTINCT i.shop_id)::int AS count ${ELIGIBLE}
+      AND i.shop_id IN (SELECT shop_id FROM partner_live_slots WHERE discount_pct>0 AND service_price>0)
+      GROUP BY s.gu`);
+    return rows;
   }
   async find(id: string): Promise<PortfolioRow | null> {
     const [shopId,postCode,sha256]=id.split(':');

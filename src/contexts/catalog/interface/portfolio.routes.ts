@@ -27,6 +27,14 @@ export function portfolioRouter(service: PortfolioService): Router {
       res.json(await service.list(query,text(req,'cursor',4096)||undefined,req.user?.sub));
     } catch(error){next(error);}
   });
+  // Must stay before /:id.
+  router.get('/deal-counts',async(_req,res,next)=>{
+    try {
+      const counts=await service.dealCounts();
+      res.set('Cache-Control','public, max-age=60');
+      res.json(counts);
+    } catch(error){next(error);}
+  });
   router.get(['/:id/thumbnail/480','/:id/thumbnail/480/:revision'],async(req,res,next)=>{
     res.set('Cache-Control','no-store');
     res.set('Cross-Origin-Resource-Policy','cross-origin');

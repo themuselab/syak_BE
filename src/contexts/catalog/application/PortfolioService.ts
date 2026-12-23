@@ -1,4 +1,5 @@
 import { interpret } from '../domain/Recommendation';
+import { countDeals, DealCounts } from '../domain/Region';
 import { isShopPhoto } from '../domain/ShopPhotos';
 import { createHash, createHmac, timingSafeEqual } from 'crypto';
 import { Errors } from '../../../shared/errors/AppError';
@@ -70,6 +71,19 @@ export class PortfolioService {
     // Cached ranking is short-lived, but suppression/review and shop metadata are always live.
     const current=cached?new Map((await this.repository.findMany(page.map(row=>row.id))).map(row=>[row.id,row])):null;
     return {items:page.flatMap(row=>{const value=current?current.get(row.id):row;return value?[this.card(value)]:[];}),nextCursor,asOf,answer:intent.summary};
+  }
+  private counting?: Promise<DealCounts>;
+  /** 지역별 할인 중인 샵 수. 공개 집계라 사용자 구분 없이 1분 캐시한다. */
+  async dealCounts(): Promise<DealCounts> {
+    const key='portfolio:deal-counts:v1';
+    const cached=await this.cache?.get<DealCounts>(key);
+    if(cached)return cached;
+    this.counting??=(async()=>{
+      const counts=countDeals(await this.repository.dealShops());
+      await this.cache?.set(key,counts,60);
+      return counts;
+    })().finally(()=>{this.counting=undefined;});
+    return this.counting;
   }
   async detail(id: string) { const row=await this.repository.find(id); if(!row)throw Errors.notFound(); return this.card(row); }
   async image(id: string) {

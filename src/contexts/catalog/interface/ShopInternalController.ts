@@ -158,8 +158,11 @@ export class ShopInternalController {
   };
 
   priceTargets = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
-    try { res.json({ targets: await this.svc.getPriceTargets(parseInt(String(req.query.limit ?? '300'), 10) || 300) }); }
-    catch (err) { next(err); }
+    try {
+      const ids = String(req.query.ids ?? '').split(',').map(s => s.trim()).filter(Boolean);
+      if (ids.length > 50 || ids.some(id => !/^\d+$/.test(id))) { res.status(400).json({ code: 'VALIDATION_ERROR' }); return; }
+      res.json({ targets: await this.svc.getPriceTargets(parseInt(String(req.query.limit ?? '300'), 10) || 300, ids) });
+    } catch (err) { next(err); }
   };
 
   updatePrices = async (req: Request, res: Response, next: NextFunction): Promise<void> => {

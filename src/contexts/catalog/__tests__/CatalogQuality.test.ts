@@ -96,3 +96,21 @@ it('serves a complete detail for newly registered partners without an old snapsh
     images: { gallery: [], menu: [], review: [] },
   });
 });
+
+it('refreshes menus and review count, and never erases menus with an empty list', async () => {
+  const query = jest.fn().mockResolvedValue({ rowCount: 1 });
+  const service = new ShopSyncService({ query } as unknown as Pool);
+  await service.updateDetails([{ id: '33359582', reviewCount: 5530, menus: [
+    { name: '셋팅펌', price: 117000, recommend: false, priceText: '117,000원' },
+    { name: '발레아쥬', price: null, recommend: false, priceText: '상담' },
+    { name: '', price: 1 }, null,
+  ] }]);
+  const [, params] = query.mock.calls[0];
+  expect(JSON.parse(params[1])).toEqual({ menus: [
+    { name: '셋팅펌', price: 117000, recommend: false, priceText: '117,000원' },
+    { name: '발레아쥬', price: null, recommend: false, priceText: '상담' },
+  ] });
+  expect(params[2]).toBe(5530);
+  await service.updateDetails([{ id: '1', menus: [] }]);
+  expect(query).toHaveBeenCalledTimes(1);
+});

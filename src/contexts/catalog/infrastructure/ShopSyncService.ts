@@ -6,6 +6,20 @@ import { isNonSalonSourceCategory } from '../../../shared/catalog-source-categor
  * 스크래퍼용 내부 샵 오퍼레이션 (RDS). Supabase 이전에 따라 스크래퍼가
  * 백엔드 internal 엔드포인트로 타깃 로드/메타/요약/today_open을 처리.
  */
+/** 이름 있는 메뉴만. 숫자가 아닌 가격("상담" 등)은 null + priceText로 남긴다. */
+function cleanMenus(value: unknown): Record<string, unknown>[] {
+  if (!Array.isArray(value)) return [];
+  return value
+    .filter(m => typeof m?.name === 'string' && m.name.trim())
+    .slice(0, 200)
+    .map(m => ({
+      name: m.name,
+      price: Number.isSafeInteger(m.price) && m.price >= 0 ? m.price : null,
+      recommend: m.recommend === true,
+      ...(typeof m.priceText === 'string' && m.priceText ? { priceText: m.priceText.slice(0, 80) } : {}),
+    }));
+}
+
 export class ShopSyncService {
   constructor(private readonly rds: Pool) {}
 
@@ -147,14 +161,16 @@ export class ShopSyncService {
    * price_sync 대상. 네이버 플레이스는 IP당 요청 한도가 있어 하루 갱신량이 정해져 있다(2026-10-28)
    * → 손님 눈에 띄는 샵(파트너·즐겨찾기·빈자리 있음)은 하루 지나면 먼저, 나머지는 2주에 한 번꼴로.
    * reviewsSyncedAt: 리뷰는 7일에 한 번만 받는다(샵당 요청 2→1장).
+   * ids: 정정 요청처럼 특정 샵만 바로 갱신할 때(순서·주기 무시).
    */
-  async getPriceTargets(limit: number): Promise<Record<string, unknown>[]> {
+  async getPriceTargets(limit: number, ids: string[] = []): Promise<Record<string, unknown>[]> {
     const { rows } = await this.rds.query(
       `SELECT id, category, detail->>'reviewsSyncedAt' AS reviews_synced_at
          FROM shops s
         WHERE s.id ~ '^[0-9]+$'
           AND NOT EXISTS (SELECT 1 FROM shop_suppressions x WHERE x.shop_id=s.id)
           AND NOT (is_partner IS TRUE AND detail->'_partnerRefresh'->>'details' IS NOT NULL)
+          AND ($2::text[] IS NULL OR s.id = ANY($2::text[]))
         ORDER BY
           CASE
             WHEN (is_partner OR today_open OR jsonb_array_length(COALESCE(slot_summary, '[]'::jsonb)) > 0
@@ -165,7 +181,7 @@ export class ShopSyncService {
             ELSE 3
           END,
           price_synced_at ASC NULLS FIRST
-        LIMIT $1`, [Math.min(Math.max(limit, 1), 2000)],
+        LIMIT $1`, [Math.min(Math.max(limit, 1), 2000), ids.length ? ids : null],
     );
     return rows;
   }
@@ -205,9 +221,9 @@ export class ShopSyncService {
     return n;
   }
 
-  /** 상세 보강(price_sync.py): 영업시간·평점·최근 리뷰를 detail JSON에 합친다.
+  /** 상세 보강(price_sync.py): 메뉴·리뷰 수·영업시간·평점·최근 리뷰를 detail JSON에 합친다.
    *  보낸 키만 덮어쓴다(없는 키는 기존 값 보존) — 수집 실패한 항목이 지워지지 않게. */
-  async updateDetails(rows: { id: string; businessHours?: unknown; rating?: number | null; reviews?: unknown; reviewsChecked?: boolean; sourceCategory?: string; sourceCategoryCodeList?: unknown }[]): Promise<number> {
+  async updateDetails(rows: { id: string; businessHours?: unknown; rating?: number | null; reviews?: unknown; reviewsChecked?: boolean; menus?: unknown; reviewCount?: unknown; sourceCategory?: string; sourceCategoryCodeList?: unknown }[]): Promise<number> {
     let n = 0;
     for (const r of rows) {
       const patch: Record<string, unknown> = {};
@@ -223,10 +239,13 @@ export class ShopSyncService {
       if (Array.isArray(r.businessHours)) patch.businessHours = r.businessHours;
       if (typeof r.rating === 'number' && r.rating > 0) patch.rating = r.rating;
       if (Array.isArray(r.reviews) && r.reviews.length) patch.reviews = r.reviews;
-      if (!Object.keys(patch).length) continue;
+      const menus = cleanMenus(r.menus);
+      if (menus.length) patch.menus = menus;
+      const reviewCount = Number.isSafeInteger(r.reviewCount) && (r.reviewCount as number) >= 0 ? r.reviewCount : null;
+      if (!Object.keys(patch).length && reviewCount === null) continue;
       const { rowCount } = await this.rds.query(
-        `UPDATE shops SET detail = COALESCE(detail, '{}'::jsonb) || $2::jsonb WHERE id = $1 AND NOT (is_partner IS TRUE AND detail->'_partnerRefresh'->>'details' IS NOT NULL)`,
-        [String(r.id), JSON.stringify(patch)],
+        `UPDATE shops SET detail = COALESCE(detail, '{}'::jsonb) || $2::jsonb, review_count = COALESCE($3, review_count) WHERE id = $1 AND NOT (is_partner IS TRUE AND detail->'_partnerRefresh'->>'details' IS NOT NULL)`,
+        [String(r.id), JSON.stringify(patch), reviewCount],
       );
       n += rowCount ?? 0;
     }

@@ -15,6 +15,16 @@ test('sparse clicks shrink toward mean',()=>{
  expect(responseScores([],[])).toEqual({});
 });
 
+test('업종별 클릭률 차이를 기록이 적은 샵에도 반영한다',()=>{
+ const categories=new Map([['1','네일'],['2','헤어'],['3','네일'],['4','헤어'],['5','헤어']]);
+ const scores=responseScores([{shopId:'1',count:10000},{shopId:'2',count:10000},{shopId:'5',count:1000}],
+  [{shopId:'1',count:193},{shopId:'2',count:50},{shopId:'5',count:60}],categories);
+ expect(scores['3']).toBeGreaterThan(.55); // 노출이 없어도 업종 평균을 따른다
+ expect(scores['4']).toBeLessThan(.45);
+ expect(scores['5']).toBeGreaterThan(scores['3']); // 반응이 좋은 샵은 업종과 관계없이 올라간다
+ expect(responseScores([],[],categories)).toEqual({});
+});
+
 import {rankPhotos} from '../infrastructure/PgPortfolioRepository';
 test('ranking honors owner trust, time, budget, location, diversity and cursor',()=>{
  const now='2026-01-02T10:00:00Z';

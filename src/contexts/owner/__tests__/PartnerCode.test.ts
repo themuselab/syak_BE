@@ -4,6 +4,7 @@ import { GeneratePartnerCodeUseCase } from '../application/GeneratePartnerCodeUs
 import { LinkShopByCodeUseCase } from '../application/LinkShopByCodeUseCase';
 import { PgPartnerCodeRepository } from '../infrastructure/PgPartnerCodeRepository';
 import { PARTNER_CODE_MIGRATION_SQL } from '../infrastructure/partnerCodeMigration';
+import { linkShop } from '../infrastructure/ownerShops';
 import { PartnerCodeMail } from '../ports/IPartnerCodeMailer';
 import { partnerCodeMail } from '../application/partnerCodeMail';
 import { IOwnerRepository } from '../ports/IOwnerRepository';
@@ -38,11 +39,14 @@ beforeAll(async () => {
     CREATE TABLE partner_codes(code text PRIMARY KEY, shop_id text NOT NULL, used boolean NOT NULL DEFAULT false,
       used_by uuid, used_at timestamptz, expires_at timestamptz NOT NULL, created_at timestamptz DEFAULT now());`);
   await db.exec(PARTNER_CODE_MIGRATION_SQL);
+  await db.exec(`CREATE TABLE owner_shops(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), owner_id uuid NOT NULL,
+    shop_id text NOT NULL, linked_via text NOT NULL, linked_at timestamptz DEFAULT now(), unlinked_at timestamptz);
+    CREATE UNIQUE INDEX ON owner_shops(shop_id) WHERE unlinked_at IS NULL;`);
   await db.exec(PARTNER_CODE_MIGRATION_SQL); // 매 기동 실행해도 안전해야 한다
 });
 beforeEach(async () => {
   jest.clearAllMocks();
-  await db.exec(`TRUNCATE shops, owner_accounts, partner_codes;
+  await db.exec(`TRUNCATE shops, owner_accounts, partner_codes, owner_shops;
     INSERT INTO shops(id,name,is_partner) VALUES('1','하나네일',true),('2','두리네일',true),('3','일반샵',false);
     INSERT INTO owner_accounts(id) VALUES('${A}'),('${B}');`);
 });
@@ -56,7 +60,7 @@ describe('코드 발급', () => {
   });
 
   it('없는 샵, 파트너가 아닌 샵, 이미 연동된 샵은 막는다', async () => {
-    await db.query('UPDATE owner_accounts SET shop_id=$1 WHERE id=$2', ['2', A]);
+    await linkShop(client as never, A, '2', 'code');
     await expect(generate.execute('99')).rejects.toMatchObject({ code: 'SHOP_NOT_FOUND' });
     await expect(generate.execute('3')).rejects.toMatchObject({ code: 'SHOP_NOT_PARTNER' });
     await expect(generate.execute('2')).rejects.toMatchObject({ code: 'SHOP_TAKEN' });
@@ -67,7 +71,7 @@ describe('코드 발급', () => {
     const first = await generate.execute('1');
     const second = await generate.execute('1');
     await expect(link.execute(A, first.code)).rejects.toMatchObject({ code: 'PARTNER_CODE_EXPIRED' });
-    await expect(link.execute(A, second.code)).resolves.toMatchObject({ shopId: '1' });
+    await expect(link.execute(A, second.code)).resolves.toMatchObject({ shop: { shopId: '1' } });
   });
 });
 
@@ -87,7 +91,7 @@ describe('코드 메일', () => {
     const issued = await generate.execute('1', 'owner@example.com');
     expect(issued.mail).toBe('failed');
     expect((await saved())[0]).toMatchObject({ mail_status: 'failed' });
-    await expect(link.execute(A, issued.code)).resolves.toMatchObject({ shopId: '1' });
+    await expect(link.execute(A, issued.code)).resolves.toMatchObject({ shop: { shopId: '1' } });
   });
 
   it('이메일이 없으면 보내지 않고, 잘못된 주소면 코드도 만들지 않는다', async () => {
@@ -120,13 +124,14 @@ describe('코드로 연동', () => {
     expect(tokens.issueTokens).toHaveBeenCalledWith(A, '1');
   });
 
-  it('사용된 코드, 다른 계정에 연동된 샵, 이미 연동된 계정을 구분한다', async () => {
+  it('사용된 코드, 다른 계정에 연동된 샵, 이미 내 매장인 경우를 구분하고 매장을 더 연동한다', async () => {
     const one = await generate.execute('1');
     const two = await generate.execute('2');
     await link.execute(A, one.code);
     await expect(link.execute(B, one.code)).rejects.toMatchObject({ code: 'PARTNER_CODE_USED' });
-    await expect(link.execute(A, one.code)).rejects.toMatchObject({ code: 'SHOP_ALREADY_MINE' });
-    await expect(link.execute(A, two.code)).rejects.toMatchObject({ code: 'SHOP_ALREADY_LINKED' });
+    await expect(link.execute(A, one.code)).rejects.toMatchObject({ code: 'SHOP_ALREADY_MINE', details: { shopId: '1' } });
+    await expect(link.execute(A, two.code)).resolves.toMatchObject({ shop: { shopId: '2', name: '두리네일' } });
+    expect(await shopOf(A)).toBe('2'); // 새 매장으로 전환
     await db.query(`INSERT INTO partner_codes(code,shop_id,expires_at) VALUES('TAKENAAA','1',now()+interval '1 day')`);
     await expect(link.execute(B, 'TAKENAAA')).rejects.toMatchObject({ code: 'SHOP_TAKEN' });
     expect(await shopOf(B)).toBeNull();
@@ -145,7 +150,7 @@ describe('코드로 연동', () => {
     await expect(link.execute(A, code)).rejects.toMatchObject({ code: 'PARTNER_CODE_LOCKED' });
     expect(await shopOf(A)).toBeNull();
     // 다른 계정은 영향이 없다
-    await expect(link.execute(B, code)).resolves.toMatchObject({ shopId: '1' });
+    await expect(link.execute(B, code)).resolves.toMatchObject({ shop: { shopId: '1' } });
   });
 
   it('잠금이 끝나면 횟수를 처음부터 세고, 만료된 코드는 세지 않는다', async () => {

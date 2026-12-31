@@ -100,13 +100,18 @@ test('requires consent, encrypts the document and masks the account', async () =
     last4: '7890',
   });
 });
-test.each([0, 1])(
-  'approval is atomic when owner update count is %i',
-  async (count) => {
+test.each([
+  ['taken', 0],
+  ['free', 1],
+])(
+  'approval is atomic when the shop is %s',
+  async (_name, count) => {
     client.query
+      .mockResolvedValue({ rows: [] })
       .mockResolvedValueOnce({})
       .mockResolvedValueOnce({ rows: [{ owner_id: 'owner', shop_id: 'shop' }] })
-      .mockResolvedValueOnce({ rowCount: count });
+      .mockResolvedValueOnce({ rows: [{ id: 'shop' }] })
+      .mockResolvedValueOnce({ rows: count ? [] : [{ owner_id: 'other' }] });
     await request(app())
       .post(admin + '/test')
       .set('role', 'admin')

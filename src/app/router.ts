@@ -27,7 +27,7 @@ export function buildRouter(controllers: Controllers): Router {
   router.use(controllers.partnerOperations);
   router.use(controllers.searchBanners);
   router.use(controllers.partnerApplications);
-  router.use('/owner',         ownerRouter(controllers.ownerAuth, controllers.ownerSlots, controllers.analytics, controllers.ownerDashboard));
+  router.use('/owner',         ownerRouter(controllers.ownerAuth, controllers.ownerSlots, controllers.analytics, controllers.ownerDashboard, controllers.ownerShops));
   router.use('/web',           webRouter(controllers.webCatalog));  // 소비자 웹 raw 카탈로그(RDS)
   router.use('/admin',         adminRouter(controllers.admin));
   router.post('/analytics/events', controllers.admin.insights.collect);

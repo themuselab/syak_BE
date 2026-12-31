@@ -2,6 +2,7 @@ import { Pool, PoolClient } from 'pg';
 import {
   IPartnerCodeRepository, RedeemPolicy, RedeemResult, ShopLinkState,
 } from '../ports/IPartnerCodeRepository';
+import { linkShop } from './ownerShops';
 
 export class PgPartnerCodeRepository implements IPartnerCodeRepository {
   constructor(private readonly pool: Pool) {}
@@ -15,7 +16,7 @@ export class PgPartnerCodeRepository implements IPartnerCodeRepository {
     const { rows } = await this.pool.query(
       `SELECT s.id, s.name, coalesce(s.detail->>'roadAddress', s.gu) AS address, s.category,
               s.representative_image, s.is_partner,
-              EXISTS (SELECT 1 FROM owner_accounts o WHERE o.shop_id = s.id) AS linked
+              EXISTS (SELECT 1 FROM owner_shops o WHERE o.shop_id = s.id AND o.unlinked_at IS NULL) AS linked
          FROM shops s WHERE s.id = $1`,
       [shopId],
     );
@@ -54,7 +55,7 @@ export class PgPartnerCodeRepository implements IPartnerCodeRepository {
     return this.transaction(async (client): Promise<RedeemResult> => {
       // 계정 행을 잠가 동시에 여러 코드를 넣어 횟수 제한을 넘는 것을 막는다.
       const { rows: [owner] } = await client.query(
-        `SELECT shop_id, code_fail_count, code_locked_until, code_locked_until > now() AS locked
+        `SELECT code_fail_count, code_locked_until, code_locked_until > now() AS locked
            FROM owner_accounts WHERE id = $1 FOR UPDATE`,
         [ownerId],
       );
@@ -81,34 +82,23 @@ export class PgPartnerCodeRepository implements IPartnerCodeRepository {
           : { ok: false, reason: 'invalid', remaining: policy.maxFails - fails };
       }
 
-      if (owner.shop_id) {
-        return { ok: false, reason: owner.shop_id === found.shop_id ? 'already_mine' : 'account_linked' };
-      }
+      const { rows: mine } = await client.query(
+        'SELECT 1 FROM owner_shops WHERE owner_id = $1 AND shop_id = $2 AND unlinked_at IS NULL', [ownerId, found.shop_id],
+      );
+      if (mine.length) return { ok: false, reason: 'already_mine', shopId: found.shop_id };
       if (found.used) return { ok: false, reason: 'used' };
       if (found.expired) return { ok: false, reason: 'expired' };
 
-      // 다른 연동과 겹치지 않게 샵 행을 잠근 뒤 확인한다. 연결된 샵은 파트너샵이 되고,
-      // partner_synced_at을 비워 매시간 동기화가 상세를 새로 받게 한다.
-      await client.query('SELECT id FROM shops WHERE id = $1 FOR UPDATE', [found.shop_id]);
-      const { rows: taken } = await client.query(
-        'SELECT 1 FROM owner_accounts WHERE shop_id = $1', [found.shop_id],
-      );
-      if (taken.length) return { ok: false, reason: 'shop_taken' };
-
-      await client.query(
-        `UPDATE owner_accounts SET shop_id = $2, code_fail_count = 0, code_locked_until = NULL WHERE id = $1`,
-        [ownerId, found.shop_id],
-      );
+      if (await linkShop(client, ownerId, found.shop_id, 'code') !== 'linked') return { ok: false, reason: 'shop_taken' };
+      await client.query('UPDATE owner_accounts SET code_fail_count = 0, code_locked_until = NULL WHERE id = $1', [ownerId]);
       await client.query(
         'UPDATE partner_codes SET used = TRUE, used_by = $2, used_at = now() WHERE code = $1',
         [code, ownerId],
       );
-      await client.query(
-        `UPDATE shops SET is_partner = true, partner_synced_at = NULL
-          WHERE id = $1 AND is_partner IS DISTINCT FROM true`,
-        [found.shop_id],
+      const { rows: [shop] } = await client.query(
+        `SELECT name, coalesce(detail->>'roadAddress', gu) AS address FROM shops WHERE id = $1`, [found.shop_id],
       );
-      return { ok: true, shopId: found.shop_id };
+      return { ok: true, shopId: found.shop_id, name: shop.name, address: shop.address ?? null };
     }).catch((err: { code?: string }) => {
       // 입점 심사 승인 등 다른 경로가 같은 순간에 샵을 연결한 경우(샵당 계정 1개 고유 인덱스)
       if (err.code === '23505') return { ok: false, reason: 'shop_taken' } as const;

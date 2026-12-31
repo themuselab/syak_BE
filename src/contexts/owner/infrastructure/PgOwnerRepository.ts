@@ -64,6 +64,14 @@ export class PgOwnerRepository implements IOwnerRepository {
     );
   }
 
+  async touch(ownerId: string): Promise<void> {
+    await this.pool.query(
+      `UPDATE owner_accounts SET last_seen_at = now()
+        WHERE id = $1 AND (last_seen_at IS NULL OR last_seen_at < now() - interval '5 minutes')`,
+      [ownerId],
+    );
+  }
+
   async findByRefreshToken(token: string): Promise<OwnerAccount | null> {
     const { rows } = await this.pool.query(
       `SELECT o.id, o.shop_id, o.nickname, o.profile_image, o.created_at

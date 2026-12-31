@@ -280,22 +280,34 @@ Supabase Storage(`marketing-images` 버킷)에 올리고 **오늘 스냅샷의 `
       "id": "uuid",
       "nickname": "홍길동",
       "profileImage": "https://...",
+      "name": "홍길동",
+      "email": "owner@example.com",
+      "shops": [{ "shopId": "1004494913", "name": "젤리네일", "gu": "강남구" }],
       "shopId": "1004494913",
       "shopName": "젤리네일",
       "shopGu": "강남구",
-      "createdAt": "2026-06-01T00:00:00Z"
+      "createdAt": "2026-06-01T00:00:00Z",
+      "lastSeenAt": "2026-12-31T00:00:00Z"
     }
   ]
 }
 ```
 
-> 최대 200건 반환. `shopId`가 null이면 아직 샵 미연결 계정.
+> 최대 200건 반환. `?unlinked=1`이면 연동한 매장이 없는 계정만. `shopId`·`shopName`·`shopGu`는 마지막으로 본 매장이다. `email`은 계정 이메일, 없으면 코드를 받은 이메일.
+
+## GET `/admin/owners/:ownerId`
+
+연동·해제 이력(`shops`)과 그 매장들의 코드 이력(`codes`). 코드 값은 내려주지 않는다.
+
+## DELETE `/admin/owners/:ownerId/shops/:shopId`
+
+그 매장만 연동을 푼다. 그 매장의 열린 빈자리는 마감되고 다른 매장은 그대로다.
 
 ---
 
 ## DELETE `/admin/owners/:ownerId/shop`
 
-사장님과 샵의 연동을 해제합니다. (사장님 계정 삭제가 아님)
+사장님과 **모든** 샵의 연동을 해제합니다. 한 곳만 풀 때는 위 주소를 씁니다. (사장님 계정 삭제가 아님)
 
 **응답 200** `{ "ok": true }`
 

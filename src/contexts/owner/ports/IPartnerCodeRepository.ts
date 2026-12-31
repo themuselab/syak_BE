@@ -9,10 +9,11 @@ export interface ShopLinkState {
 }
 
 export type RedeemResult =
-  | { ok: true; shopId: string }
+  | { ok: true; shopId: string; name: string; address: string | null }
   | { ok: false; reason: 'locked'; lockedUntil: Date }
   | { ok: false; reason: 'invalid'; remaining: number }
-  | { ok: false; reason: 'expired' | 'used' | 'already_mine' | 'account_linked' | 'shop_taken' | 'owner_missing' };
+  | { ok: false; reason: 'already_mine'; shopId: string }
+  | { ok: false; reason: 'expired' | 'used' | 'shop_taken' | 'owner_missing' };
 
 export interface RedeemPolicy {
   maxFails: number;

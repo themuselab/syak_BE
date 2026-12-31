@@ -102,9 +102,9 @@
 { "code": "AB3K7P2Q" }
 ```
 
-**응답 200**
+**응답 200** — 새로 연동한 매장으로 전환된다
 ```json
-{ "shopId": "1004494913" }
+{ "shopId": "1004494913", "name": "젤리네일", "address": "서울 강남구 …" }
 ```
 
 **에러**
@@ -113,8 +113,7 @@
 | `PARTNER_CODE_INVALID` | 존재하지 않는 코드 |
 | `PARTNER_CODE_EXPIRED` | 만료된 코드 (7일 경과) |
 | `PARTNER_CODE_USED` | 이미 사용된 코드 |
-| `SHOP_ALREADY_LINKED` | 이미 다른 샵이 연결된 계정 |
-| `SHOP_ALREADY_MINE` | 내 계정에 이미 연동된 매장의 코드 |
+| `SHOP_ALREADY_MINE` | 내 계정에 이미 연동된 매장의 코드. `details.shopId`로 그 매장을 알려준다 |
 | `SHOP_TAKEN` | 다른 사장님 계정에 이미 연동된 매장 |
 | `PARTNER_CODE_LOCKED` | 5회 실패로 10분 잠금 (429) |
 
@@ -128,6 +127,18 @@
 ```json
 { "id": "uuid", "shopId": "1004494913" }
 ```
+
+---
+
+## 여러 매장
+
+계정 하나에 매장을 여러 곳 연동할 수 있고, 매장 하나는 계정 하나에만 연동된다(`owner_shops`, 해제 이력 포함).
+
+- 매장 기능은 `X-Syak-Shop: <shopId>` 헤더의 매장으로 동작한다. 헤더가 없으면 마지막으로 본 매장(`owner_accounts.shop_id`)이다.
+- 내 매장이 아니면 403 `SHOP_NOT_MINE`. 단 `/owner/auth/*`는 오류 대신 남은 매장을 돌려주므로 화면이 매장을 옮길 수 있다.
+- `GET /owner/shops` → `{ "shops": [{ "shopId", "name", "address", "imageUrl" }], "currentShopId" }`
+- `POST /owner/shops/:shopId/select` → 마지막으로 본 매장을 바꾼다.
+- `GET /owner/notifications`는 연동한 모든 매장의 알림이며 항목마다 `shopId`, `shopName`이 있다.
 
 ---
 

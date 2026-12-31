@@ -8,8 +8,9 @@ import { AuthToken } from '../domain/AuthToken';
 import { Errors } from '../../../shared/errors/AppError';
 import { getAdminSSE } from '../../admin/infrastructure/AdminSSEService';
 import { createHash } from 'crypto';
+import { hasSession } from '../../../shared/middleware/auth.middleware';
 import { ReviewLoginUseCase } from '../application/ReviewLoginUseCase';
-import { callbackUrl, finishOAuth, OAUTH_COOKIE, OAUTH_PATH, startOAuth } from '../application/WebOAuth';
+import { callbackUrl, finishOAuth, OAUTH_COOKIE, OAUTH_PATH, returnToFromState, startOAuth } from '../application/WebOAuth';
 
 const ACCESS_MAX_AGE  = 15 * 60 * 1000;        // 15분
 const REFRESH_MAX_AGE = 30 * 24 * 60 * 60 * 1000; // 30일 — 앱 재접속 시 재로그인 요구를 줄인다
@@ -56,6 +57,12 @@ export class AuthController {
       if(result.isNewUser) void getAdminSSE()?.pushNow();
       res.redirect(303,returnTo);
     } catch(error) {
+      const provider=req.params.provider as SocialProvider;
+      if(!returnTo) {
+        returnTo=returnToFromState(provider,(req.method==='POST'?req.body:req.query)?.state);
+        // 이미 로그인된 브라우저에서 콜백이 다시 열렸을 뿐이면 오류 없이 원래 화면으로 보낸다.
+        if(returnTo && hasSession(req)) {res.set('Cache-Control','no-store');res.redirect(303,returnTo);return;}
+      }
       if(returnTo) {const target=new URL(returnTo);target.searchParams.set('login_error','failed');res.redirect(303,target.href);}
       else next(error);
     }

@@ -1,4 +1,5 @@
 import { Request, Response, NextFunction } from 'express';
+import jwt from 'jsonwebtoken';
 import { AuthController } from '../interface/AuthController';
 import { SocialLoginUseCase } from '../application/SocialLoginUseCase';
 import { RefreshTokenUseCase } from '../application/RefreshTokenUseCase';
@@ -109,5 +110,28 @@ describe('AuthController.logout', () => {
     expect(res.clearCookie).toHaveBeenCalledWith('syak_access', expect.any(Object));
     expect(res.clearCookie).toHaveBeenCalledWith('syak_refresh', expect.any(Object));
     expect(res.status).toHaveBeenCalledWith(204);
+  });
+});
+
+describe('AuthController.webCallback 재진입', () => {
+  const returnTo = 'https://www.themuselab.kr/?tab=my';
+  const reopen = async (cookies: Record<string, string>) => {
+    const state = jwt.sign({ provider: 'naver', returnTo, nonce: 'n' }, process.env.JWT_SECRET!,
+      { audience: 'consumer-web-oauth', expiresIn: '10m' });
+    const { ctrl, socialLogin } = makeController();
+    const res = { ...makeRes(), set: jest.fn(), redirect: jest.fn() } as unknown as Response;
+    await ctrl.webCallback(makeReq({ method: 'GET', params: { provider: 'naver' }, query: { code: 'used', state }, cookies }), res, makeNext());
+    expect(socialLogin.execute).not.toHaveBeenCalled();
+    expect(res.cookie).not.toHaveBeenCalled();
+    return (res.redirect as jest.Mock).mock.calls[0];
+  };
+
+  it('이미 로그인했으면 오류 없이 원래 화면으로 보낸다', async () => {
+    const access = jwt.sign({ sub: 'u1' }, process.env.JWT_SECRET!);
+    expect(await reopen({ syak_access: access })).toEqual([303, returnTo]);
+  });
+
+  it('로그인 전이면 다시 시도하도록 안내한다', async () => {
+    expect(await reopen({})).toEqual([303, `${returnTo}&login_error=failed`]);
   });
 });

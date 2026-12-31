@@ -52,7 +52,8 @@ async function start() {
   await db.exec(
     `create table shops(id text primary key,name text,gu text,detail jsonb,is_partner bool,category text,min_price int,representative_image text,has_event bool);
  insert into shops values('123','예쁜 네일','은평구','{"roadAddress":"서울 은평구 샥로 10 (테스트 매장)"}',false,'네일',35000,null,false);
- create table users(id uuid primary key,nickname text,profile_image text,status text default 'active');insert into users(id,nickname) values('${user}','샥 테스트');create table owner_accounts(id uuid primary key default gen_random_uuid(),shop_id text unique,nickname text,profile_image text);
+ create table users(id uuid primary key,nickname text,profile_image text,status text default 'active');insert into users(id,nickname) values('${user}','샥 테스트');create table owner_accounts(id uuid primary key default gen_random_uuid(),shop_id text unique,nickname text,profile_image text,created_at timestamptz default now());
+ create table user_social_accounts(user_id uuid,social_provider text,social_id text);create table owner_social_accounts(owner_id uuid,social_provider text,social_id text);
 
  alter table shops add lat float, add lng float, add review_count int;
  create function catalog_slot_is_fresh(text,text,timestamptz) returns boolean language sql as 'select $3 is not null';
@@ -185,8 +186,19 @@ async function start() {
   assert.equal((await list()).length, 6);
   await db.exec('update owner_accounts set shop_id=null');
   await member(test.get(owner + 'services')).expect(400);
+  // 사장님 웹에 같은 소셜 계정으로 가입하고 코드로 연동한 경우
+  const web = (await db.query("INSERT INTO owner_accounts(shop_id) VALUES('123') RETURNING id")).rows[0].id;
+  await access().expect(200, { allowed: false });
+  await db.query("INSERT INTO owner_social_accounts VALUES($1,'naver','n1')", [web]);
+  await db.query("INSERT INTO user_social_accounts VALUES($1,'kakao','n1')", [user]);
+  await access().expect(200, { allowed: false }); // 번호가 같아도 제공사가 다르면 다른 사람
+  await db.query("INSERT INTO user_social_accounts VALUES($1,'naver','n1')", [user]);
+  await access().expect(200, { allowed: true });
+  assert.equal((await member(test.post('/auth/member')).send({}).expect(200)).body.sub, web);
+  await db.query("UPDATE users SET status='banned'");
+  await access().expect(200, { allowed: false });
   console.log(
-    'PASS member grant, scope, services, private upload, moderation, live deals, reserved exclusion, removal, revoke',
+    'PASS member grant, scope, services, private upload, moderation, live deals, reserved exclusion, removal, revoke, same social owner',
   );
   await db.close();
 }

@@ -15,6 +15,7 @@ import {
   s3PresignGet,
 } from '../contexts/admin/infrastructure/S3Service';
 import { PUBLIC_SHOP_SQL } from '../shared/catalog-exclusions';
+import { findMemberOwner } from '../contexts/owner/infrastructure/memberOwner';
 
 const handle =
   (fn: (req: Request, res: Response) => Promise<unknown>): RequestHandler =>
@@ -47,15 +48,8 @@ export function partnerOperations(db: Pool) {
   };
   router.get('/member/shop-access', guard, requireAuth, handle(async (req, res) => {
     if (!req.user || 'role' in req.user) return res.sendStatus(403);
-    const result = await db.query(
-      `SELECT EXISTS (
-        SELECT 1 FROM owner_accounts o
-        JOIN users u ON u.id=o.consumer_id
-        JOIN (SELECT id FROM shops WHERE is_partner AND ${PUBLIC_SHOP_SQL}) s ON s.id=o.shop_id
-        WHERE u.id=$1 AND u.status IS DISTINCT FROM 'banned'
-      ) AS allowed`, [req.user.sub],
-    );
-    res.json({ allowed: result.rows[0]?.allowed === true });
+    const account = await findMemberOwner(db, req.user.sub);
+    res.json({ allowed: !!account?.shop_id });
   }));
   router.use(own, guard, requireOwnerAuth, requireLinkedShop);
   router.use(admin, guard, requireAdminAuth);

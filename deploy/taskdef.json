@@ -55,10 +55,6 @@
           "value": "true"
         },
         {
-          "name": "JWT_REFRESH_EXPIRES_IN",
-          "value": "1d"
-        },
-        {
           "name": "NODE_ENV",
           "value": "production"
         },

@@ -3,6 +3,7 @@ import crypto from 'crypto';
 import { Pool } from 'pg';
 import { InsightsController } from './InsightsController';
 import { Errors } from '../../../shared/errors/AppError';
+import { SesPartnerCodeMailer } from '../../owner/infrastructure/SesPartnerCodeMailer';
 import { PgPartnerCodeRepository } from '../../owner/infrastructure/PgPartnerCodeRepository';
 import { GeneratePartnerCodeUseCase } from '../../owner/application/GeneratePartnerCodeUseCase';
 import { initAdminSSE, AdminSSEService } from '../infrastructure/AdminSSEService';
@@ -150,7 +151,7 @@ export class AdminController {
     private readonly rds: Pool,
   ) {
     this.partnerCodes = new PgPartnerCodeRepository(rds);
-    this.partnerCode = new GeneratePartnerCodeUseCase(this.partnerCodes);
+    this.partnerCode = new GeneratePartnerCodeUseCase(this.partnerCodes, new SesPartnerCodeMailer());
     this.sse = initAdminSSE(rds);
     this.insights = new InsightsController(rds);
   }
@@ -215,9 +216,11 @@ export class AdminController {
   // ── 파트너 코드 발급 ──────────────────────────────────────────
   createPartnerCode = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      const { shopId } = req.body as { shopId?: string };
+      const { shopId, email } = req.body as { shopId?: string; email?: unknown };
       if (!shopId) return next(Errors.validation({ shopId: 'shopId가 필요합니다' }));
-      const code = await this.partnerCode.execute(shopId);
+      if (email !== undefined && typeof email !== 'string')
+        return next(Errors.validation({ email: '이메일 주소를 확인해 주세요' }));
+      const code = await this.partnerCode.execute(shopId, email);
       void this.sse.pushNow();
       res.status(201).json(code);
     } catch (err) { next(err); }

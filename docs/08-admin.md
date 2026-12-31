@@ -309,8 +309,11 @@ Supabase Storage(`marketing-images` 버킷)에 올리고 **오늘 스냅샷의 `
 
 **요청 Body**
 ```json
-{ "shopId": "1004494913" }
+{ "shopId": "1004494913", "email": "owner@example.com" }
 ```
+
+`email`은 선택. 넣으면 AWS SES로 코드를 보내고 응답 `mail`에 `sent` 또는 `failed`를 담는다(없으면 `null`). 발송에 실패해도 코드는 유효하다.
+발신 설정은 `PARTNER_MAIL_FROM`, `PARTNER_MAIL_REPLY_TO`이고 태스크 역할에 `ses:SendEmail` 권한이 필요하다.
 
 **응답 201**
 ```json

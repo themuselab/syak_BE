@@ -31,7 +31,7 @@ export class PgPartnerCodeRepository implements IPartnerCodeRepository {
     };
   }
 
-  async replaceForShop(code: string, shopId: string, expiresAt: Date): Promise<void> {
+  async replaceForShop(code: string, shopId: string, expiresAt: Date, email: string | null): Promise<void> {
     await this.transaction(async (client) => {
       // 같은 샵에 동시에 발급해도 유효한 코드가 하나만 남도록 샵 행을 잠근다.
       await client.query('SELECT id FROM shops WHERE id = $1 FOR UPDATE', [shopId]);
@@ -40,10 +40,14 @@ export class PgPartnerCodeRepository implements IPartnerCodeRepository {
         [shopId],
       );
       await client.query(
-        'INSERT INTO partner_codes (code, shop_id, expires_at) VALUES ($1, $2, $3)',
-        [code, shopId, expiresAt],
+        'INSERT INTO partner_codes (code, shop_id, expires_at, email) VALUES ($1, $2, $3, $4)',
+        [code, shopId, expiresAt, email],
       );
     });
+  }
+
+  async recordMail(code: string, status: 'sent' | 'failed'): Promise<void> {
+    await this.pool.query('UPDATE partner_codes SET mail_status = $2 WHERE code = $1', [code, status]);
   }
 
   async redeem(ownerId: string, code: string, policy: RedeemPolicy): Promise<RedeemResult> {

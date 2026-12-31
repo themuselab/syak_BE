@@ -15,6 +15,14 @@
       "essential": true,
       "environment": [
         {
+          "name": "PARTNER_MAIL_FROM",
+          "value": "SYAK <partner@themuselab.kr>"
+        },
+        {
+          "name": "PARTNER_MAIL_REPLY_TO",
+          "value": "themuselab.contact@gmail.com"
+        },
+        {
           "name": "S3_MARKETING_BUCKET",
           "value": "syak-marketing-816290781954"
         },

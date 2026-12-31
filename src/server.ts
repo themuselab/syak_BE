@@ -10,7 +10,7 @@ import { buildRouter } from './app/router';
 import { logger } from './shared/logger';
 import { closePool, getRdsPool } from './shared/lib/database';
 import { SLOT_ALERTS_MIGRATION_SQL } from './contexts/notification/infrastructure/slotAlertsMigration';
-import { PARTNER_CODE_LOCK_MIGRATION_SQL } from './contexts/owner/infrastructure/partnerCodeMigration';
+import { PARTNER_CODE_MIGRATION_SQL } from './contexts/owner/infrastructure/partnerCodeMigration';
 import { TRACKING_MIGRATION_SQL } from './shared/lib/trackingMigration';
 import { syncGaReports } from './contexts/admin/infrastructure/BigQueryReports';
 
@@ -75,10 +75,10 @@ if (require.main === module) {
     .then((r) => logger.info({ cleared: r.rowCount }, 'legacy GPS near coords cleared'))
     .catch((err) => logger.error({ err }, 'interest region columns ensure / GPS cleanup failed'));
 
-  // 인증코드 5회 실패 잠금: owner_accounts 컬럼 추가(db/migration_partner_code_lock.sql 동일).
+  // 인증코드 실패 잠금, 코드 메일 발송 결과 컬럼 추가(db/migration_partner_code_*.sql 동일).
   getRdsPool()
-    .query(PARTNER_CODE_LOCK_MIGRATION_SQL)
-    .catch((err) => logger.error({ err }, 'partner code lock migration failed'));
+    .query(PARTNER_CODE_MIGRATION_SQL)
+    .catch((err) => logger.error({ err }, 'partner code migration failed'));
 
   // 빈자리 알림 신청(2026-10-29): slot_alerts 테이블·인덱스 + notifications.type 에 'alert' 허용.
   // 전부 IF NOT EXISTS / 조건부라 매 기동 실행해도 같은 결과(db/migration_slot_alerts.sql 동일).

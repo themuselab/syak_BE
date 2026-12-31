@@ -14,6 +14,7 @@ import { InquiryController } from '../contexts/admin/interface/InquiryController
 
 // Owner
 import { PgOwnerRepository } from '../contexts/owner/infrastructure/PgOwnerRepository';
+import { SesPartnerCodeMailer } from '../contexts/owner/infrastructure/SesPartnerCodeMailer';
 import { PgPartnerCodeRepository } from '../contexts/owner/infrastructure/PgPartnerCodeRepository';
 import { OwnerJwtTokenService } from '../contexts/owner/infrastructure/OwnerJwtTokenService';
 import { OwnerSocialLoginUseCase } from '../contexts/owner/application/OwnerSocialLoginUseCase';
@@ -259,7 +260,7 @@ export function buildDependencies(): AppDependencies {
     new SignOutOwnerUseCase(ownerRepo),
   );
   const ownerInternalController = new OwnerInternalController(
-    new GeneratePartnerCodeUseCase(partnerCodeRepo),
+    new GeneratePartnerCodeUseCase(partnerCodeRepo, new SesPartnerCodeMailer()),
   );
 
   // ── Owner Dashboard 인프라 (RDS 집계 + Supabase 샵 + 활동알림) ─

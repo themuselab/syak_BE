@@ -3,7 +3,9 @@ import type { Pool } from 'pg';
 import { GeneratePartnerCodeUseCase } from '../application/GeneratePartnerCodeUseCase';
 import { LinkShopByCodeUseCase } from '../application/LinkShopByCodeUseCase';
 import { PgPartnerCodeRepository } from '../infrastructure/PgPartnerCodeRepository';
-import { PARTNER_CODE_LOCK_MIGRATION_SQL } from '../infrastructure/partnerCodeMigration';
+import { PARTNER_CODE_MIGRATION_SQL } from '../infrastructure/partnerCodeMigration';
+import { PartnerCodeMail } from '../ports/IPartnerCodeMailer';
+import { partnerCodeMail } from '../application/partnerCodeMail';
 import { IOwnerRepository } from '../ports/IOwnerRepository';
 import { IOwnerTokenService } from '../ports/IOwnerTokenService';
 
@@ -13,7 +15,8 @@ const db = new PGlite();
 const client = { query: (sql: string, params?: unknown[]) => db.query(sql, params), release: () => undefined };
 const pool = { query: client.query, connect: async () => client } as unknown as Pool;
 const codes = new PgPartnerCodeRepository(pool);
-const generate = new GeneratePartnerCodeUseCase(codes);
+const mailer = { send: jest.fn(async (_mail: PartnerCodeMail): Promise<void> => undefined) };
+const generate = new GeneratePartnerCodeUseCase(codes, mailer);
 const ownerRepo = { deleteAllRefreshTokens: jest.fn(), saveRefreshToken: jest.fn() };
 const tokens = {
   issueTokens: jest.fn(() => ({ accessToken: 'a', refreshToken: 'r', expiresIn: 900 })),
@@ -34,8 +37,8 @@ beforeAll(async () => {
     CREATE UNIQUE INDEX ON owner_accounts(shop_id) WHERE shop_id IS NOT NULL;
     CREATE TABLE partner_codes(code text PRIMARY KEY, shop_id text NOT NULL, used boolean NOT NULL DEFAULT false,
       used_by uuid, used_at timestamptz, expires_at timestamptz NOT NULL, created_at timestamptz DEFAULT now());`);
-  await db.exec(PARTNER_CODE_LOCK_MIGRATION_SQL);
-  await db.exec(PARTNER_CODE_LOCK_MIGRATION_SQL); // 매 기동 실행해도 안전해야 한다
+  await db.exec(PARTNER_CODE_MIGRATION_SQL);
+  await db.exec(PARTNER_CODE_MIGRATION_SQL); // 매 기동 실행해도 안전해야 한다
 });
 beforeEach(async () => {
   jest.clearAllMocks();
@@ -65,6 +68,46 @@ describe('코드 발급', () => {
     const second = await generate.execute('1');
     await expect(link.execute(A, first.code)).rejects.toMatchObject({ code: 'PARTNER_CODE_EXPIRED' });
     await expect(link.execute(A, second.code)).resolves.toMatchObject({ shopId: '1' });
+  });
+});
+
+describe('코드 메일', () => {
+  const saved = async () => (await db.query('SELECT email, mail_status FROM partner_codes')).rows;
+
+  it('이메일을 넣으면 발송하고 결과를 남긴다', async () => {
+    const issued = await generate.execute('1', ' owner@example.com ');
+    expect(issued.mail).toBe('sent');
+    expect(mailer.send).toHaveBeenCalledWith(
+      expect.objectContaining({ to: 'owner@example.com', shopName: '하나네일', code: issued.code }));
+    expect(await saved()).toEqual([{ email: 'owner@example.com', mail_status: 'sent' }]);
+  });
+
+  it('발송에 실패해도 코드는 쓸 수 있고 실패로 알린다', async () => {
+    mailer.send.mockRejectedValueOnce(new Error('MessageRejected'));
+    const issued = await generate.execute('1', 'owner@example.com');
+    expect(issued.mail).toBe('failed');
+    expect((await saved())[0]).toMatchObject({ mail_status: 'failed' });
+    await expect(link.execute(A, issued.code)).resolves.toMatchObject({ shopId: '1' });
+  });
+
+  it('이메일이 없으면 보내지 않고, 잘못된 주소면 코드도 만들지 않는다', async () => {
+    expect((await generate.execute('1')).mail).toBeNull();
+    await db.exec('TRUNCATE partner_codes');
+    for (const bad of ['owner', 'a@b', 'a@b.kr,c@d.kr', 'a b@c.kr']) {
+      await expect(generate.execute('1', bad)).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
+    }
+    expect(await saved()).toHaveLength(0);
+    expect(mailer.send).not.toHaveBeenCalled();
+  });
+
+  it('샵 이름을 HTML로 해석하지 않고 한국 시간으로 기한을 적는다', () => {
+    const mail = partnerCodeMail({
+      to: 'x', shopName: '<b>네일</b>\n&샵', code: 'ABCD2345', expiresAt: new Date('2027-01-07T15:30:00Z'),
+    });
+    expect(mail.subject).toBe('[샥] <b>네일</b> &샵 매장 인증 코드');
+    expect(mail.html).not.toContain('<b>네일');
+    expect(mail.html).toContain('ABCD2345');
+    expect(mail.text).toContain('1월 8일');
   });
 });
 

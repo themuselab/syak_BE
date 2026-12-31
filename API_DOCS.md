@@ -232,7 +232,7 @@
 
 | Method | Path | 인증 | 설명 |
 |---|---|---|---|
-| `POST` | `/inquiries` | - | 도입 문의 제출 (샵 사장님용) |
+| `POST` | `/inquiries` | - | 도입 문의 제출. 구글폼 스크립트는 `instagram`(필수)·`contact`(선택), 그 밖에는 `shopName`·`contact`·`gu`·`category` |
 
 ---
 

@@ -82,7 +82,7 @@ es.onerror = () => { /* 재연결은 브라우저가 자동 처리 */ };
 | GET | `/admin/owners` | ✅ | 사장님 계정 목록 |
 | DELETE | `/admin/owners/:ownerId/shop` | ✅ | 사장님 샵 연동 해제 |
 | POST | `/admin/partner-codes` | ✅ | 파트너 인증코드 발급 |
-| POST | `/admin/partner-codes/from-naver` | ✅ | 네이버 플레이스 기반 코드 발급 |
+| GET | `/admin/partner-codes/shop/:shopId` | ✅ | 발급 전 파트너 등록·연동 상태 확인 |
 | GET | `/admin/naver-place/:placeId` | ✅ | 네이버 플레이스 조회 (프록시) |
 | GET | `/admin/partner-shops` | ✅ | 파트너샵 목록 (연동 완료) |
 | GET | `/admin/shops/filters` | ✅ | 필터 선택지 (카테고리 · 시/도→시군구 트리) |
@@ -320,7 +320,10 @@ Supabase Storage(`marketing-images` 버킷)에 올리고 **오늘 스냅샷의 `
 }
 ```
 
-> 코드는 8자 (대문자+숫자, 혼동 문자 제외), 7일 유효, 1회용.
+> 코드는 8자 (대문자+숫자, 혼동 문자 제외), 7일 유효, 1회용. 응답에 `shopId`, `shopName`도 포함한다.
+> 새 코드를 발급하면 같은 샵의 미사용 코드는 폐기(만료)된다.
+
+**에러**: `SHOP_NOT_FOUND`(404), `SHOP_NOT_PARTNER`(409, 파트너샵 등록 전), `SHOP_TAKEN`(409, 이미 사장님 계정에 연동된 샵)
 
 ---
 
@@ -527,6 +530,8 @@ Content-Type: application/json
 { "shopId": "1004494913" }
 ```
 
+> 파트너샵이 아니거나 이미 연동된 샵이면 `/admin/partner-codes`와 같은 409를 반환한다.
+>
 > 환경변수 `INTERNAL_API_KEY`와 헤더 값이 일치하지 않으면 `INTERNAL_KEY_INVALID` (403) 반환.
 
 ---
@@ -578,6 +583,6 @@ Content-Type: application/json
 - `place`: 네이버 플레이스 링크(`map.naver.com/…/place/123`, `m.place.naver.com/…/123`, `naver.me/…` 단축) 또는 숫자 ID. 샵 id = 네이버 place id.
 - DB에 없는 샵이면 네이버 장소 요약(이름·주소·전화·업종·사진·좌표)으로 만든다.
 - 등록하면 `partner_synced_at`을 비워 `sync_partners`(매시)가 상세(사진·메뉴)를 다시 받는다.
-- `issueCode: true`면 사장님 인증코드(6자리, 7일)를 함께 발급해 돌려준다.
-- 사장님이 인증코드로 샵을 연결하면 그 샵도 자동으로 `is_partner = true`가 된다(PgOwnerRepository.linkShop).
+- `issueCode: true`면 사장님 인증코드(8자리, 7일)를 함께 발급해 돌려준다.
+- 사장님이 인증코드로 샵을 연결하면 그 샵도 자동으로 `is_partner = true`가 된다(PgPartnerCodeRepository.redeem).
 - 앱: `is_partner`인 샵만 파트너 핀·"샥 파트너" 배지·빈자리 알림이 보인다.

@@ -32,7 +32,7 @@ export function adminRouter(admin: AdminController): Router {
 
   // 파트너 코드 발급
   router.post('/partner-codes',              admin.createPartnerCode);           // AD-010 (기존 shopId 기반)
-  router.post('/partner-codes/from-naver',   admin.createPartnerCodeFromNaver);  // 네이버 플레이스 기반
+  router.get('/partner-codes/shop/:shopId',  admin.partnerCodeShop);             // 발급 전 파트너·연동 상태 확인
   router.get('/naver-place/:placeId',        admin.naverPlaceSearch);            // 네이버 플레이스 조회
 
   // 파트너샵 연동 현황

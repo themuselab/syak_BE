@@ -52,7 +52,7 @@ export class SocialLoginUseCase {
       throw Errors.socialLoginFailed({ provider });
     }
 
-    // provider 닉네임 우선, 없으면 앱이 넘긴 이름(애플 최초 로그인). updateProfile은 COALESCE라 null이면 기존 유지.
+    // provider 닉네임 우선, 없으면 앱이 넘긴 이름(애플 최초 로그인).
     const nickname = profile.nickname ?? normalizeName(displayName) ?? null;
 
     const existing = await this.userRepo.findBySocial(provider, profile.socialId);
@@ -62,9 +62,9 @@ export class SocialLoginUseCase {
 
     let user;
     if (existing) {
-      // 기존 유저 — 소셜 프로필 최신 정보로 업데이트
-      await this.userRepo.updateProfile(existing.id, nickname, profile.profileImage);
-      user = { ...existing, nickname: nickname ?? existing.nickname, profileImage: profile.profileImage ?? existing.profileImage };
+      // 기존 유저 — 닉네임은 사용자가 바꿨을 수 있어 비어 있을 때만 채우고, 사진은 최신으로 맞춘다
+      await this.userRepo.syncSocialProfile(existing.id, nickname, profile.profileImage);
+      user = { ...existing, nickname: existing.nickname?.trim() ? existing.nickname : nickname, profileImage: profile.profileImage ?? existing.profileImage };
     } else {
       // 신규 유저 + 소셜 계정 생성 (애플이면 닉네임이 앱에서 온 이름)
       user = await this.userRepo.createUser({ ...profile, nickname });

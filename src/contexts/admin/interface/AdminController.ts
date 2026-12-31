@@ -3,6 +3,8 @@ import crypto from 'crypto';
 import { Pool } from 'pg';
 import { InsightsController } from './InsightsController';
 import { Errors } from '../../../shared/errors/AppError';
+import { PgPartnerCodeRepository } from '../../owner/infrastructure/PgPartnerCodeRepository';
+import { GeneratePartnerCodeUseCase } from '../../owner/application/GeneratePartnerCodeUseCase';
 import { initAdminSSE, AdminSSEService } from '../infrastructure/AdminSSEService';
 import {
   generateMarketingImages as runImageGeneration, ImageGenConfigError, MarketingImage,
@@ -141,9 +143,14 @@ export class AdminController {
   public readonly sse: AdminSSEService;
   public readonly insights: InsightsController;
 
+  private readonly partnerCodes: PgPartnerCodeRepository;
+  private readonly partnerCode: GeneratePartnerCodeUseCase;
+
   constructor(
     private readonly rds: Pool,
   ) {
+    this.partnerCodes = new PgPartnerCodeRepository(rds);
+    this.partnerCode = new GeneratePartnerCodeUseCase(this.partnerCodes);
     this.sse = initAdminSSE(rds);
     this.insights = new InsightsController(rds);
   }
@@ -210,7 +217,7 @@ export class AdminController {
     try {
       const { shopId } = req.body as { shopId?: string };
       if (!shopId) return next(Errors.validation({ shopId: 'shopId가 필요합니다' }));
-      const code = await this._issueCode(shopId);
+      const code = await this.partnerCode.execute(shopId);
       void this.sse.pushNow();
       res.status(201).json(code);
     } catch (err) { next(err); }
@@ -249,34 +256,12 @@ export class AdminController {
     } catch (err) { next(err); }
   };
 
-  // ── 네이버 플레이스 기반 코드 발급 (샵 없으면 Supabase에 생성) ─
-  createPartnerCodeFromNaver = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+  // ── 코드 발급 전 샵 조회 (우리 DB의 파트너·연동 상태) ─────────
+  partnerCodeShop = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      const body = req.body as {
-        placeId?: string; name?: string; address?: string;
-        phone?: string; category?: string; imageUrl?: string; gu?: string;
-      };
-      if (!body.name || !body.placeId)
-        return next(Errors.validation({ name: 'name, placeId는 필수입니다' }));
-
-      // 샵 id = 네이버 place id (RDS). 있으면 갱신, 없으면 생성. 주소는 detail.roadAddress.
-      const shopId = body.placeId;
-      const cats = body.category ? [body.category] : [];
-      await this.rds.query(
-        `INSERT INTO shops (id, name, gu, category, categories, representative_image, detail, today_open, is_partner)
-         VALUES ($1, $2, $3, $4, $5::jsonb, $6, jsonb_build_object('roadAddress', $7::text), false, false)
-         ON CONFLICT (id) DO UPDATE SET
-           name = EXCLUDED.name, gu = EXCLUDED.gu, category = EXCLUDED.category,
-           categories = EXCLUDED.categories,
-           representative_image = COALESCE(EXCLUDED.representative_image, shops.representative_image),
-           detail = COALESCE(shops.detail, '{}'::jsonb) || jsonb_build_object('roadAddress', $7::text)`,
-        [shopId, body.name, body.gu ?? '', body.category ?? '', JSON.stringify(cats),
-         body.imageUrl || null, body.address ?? ''],
-      );
-
-      const code = await this._issueCode(shopId);
-      void this.sse.pushNow();
-      res.status(201).json({ ...code, shopId, shopName: body.name });
+      const shop = await this.partnerCodes.findShop(req.params.shopId);
+      if (!shop) return next(Errors.shopNotFound({ shopId: req.params.shopId }));
+      res.json(shop);
     } catch (err) { next(err); }
   };
 
@@ -342,7 +327,7 @@ export class AdminController {
         await this.rds.query(`UPDATE shops SET category = $2, categories = $3::jsonb WHERE id = $1`,
           [placeId, cats[0], JSON.stringify(cats)]);
       }
-      const code = partner && body.issueCode ? await this._issueCode(placeId) : null;
+      const code = partner && body.issueCode ? await this.partnerCode.execute(placeId) : null;
       res.json({ shopId: placeId, name, isPartner: partner, created: !found.rows.length, code });
     } catch (err) { next(err); }
   };
@@ -362,24 +347,6 @@ export class AdminController {
     } catch (err) { next(err); }
   };
 
-  // ── 내부: 코드 생성 헬퍼 ─────────────────────────────────────
-  private async _issueCode(shopId: string): Promise<{ code: string; expiresAt: string }> {
-    const CHARSET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-    let code = '';
-    let attempts = 0;
-    do {
-      code = Array.from({ length: 6 }, () => CHARSET[Math.floor(Math.random() * CHARSET.length)]).join('');
-      const { rows } = await this.rds.query(`SELECT 1 FROM partner_codes WHERE code = $1`, [code]);
-      if (!rows.length) break;
-    } while (++attempts < 10);
-    const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
-    const { rows } = await this.rds.query(
-      `INSERT INTO partner_codes (code, shop_id, expires_at) VALUES ($1, $2, $3) RETURNING code, expires_at`,
-      [code, shopId, expiresAt],
-    );
-    return { code: rows[0].code as string, expiresAt: rows[0].expires_at as string };
-  }
-
   // ── 파트너샵 목록 (Supabase is_partner=true 기준) ────────────
   listPartnerShops = async (_req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
@@ -387,13 +354,15 @@ export class AdminController {
       // 45k 전체 정렬에서만 문제 — listAllShops는 2단계로 회피). 1000행 한도만 넘겨 수집.
       const { rows: shops } = await this.rds.query(
         `SELECT id, name, gu, category, today_open, representative_image, partner_synced_at, pilot_coupon,
-                detail->>'phone' AS phone
+                detail->>'phone' AS phone,
+                EXISTS (SELECT 1 FROM owner_accounts o WHERE o.shop_id = shops.id) AS linked
          FROM shops WHERE is_partner = true ORDER BY partner_synced_at DESC NULLS LAST`,
       );
 
       const result = shops.map(s => ({
         shopId:             s.id,
         name:               s.name,
+        linked:             s.linked,
         gu:                 s.gu,
         category:           s.category,
         todayOpen:          s.today_open ?? false,

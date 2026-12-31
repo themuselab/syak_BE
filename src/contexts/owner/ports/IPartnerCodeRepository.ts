@@ -1,13 +1,29 @@
-export interface PartnerCode {
-  code: string;
+export interface ShopLinkState {
   shopId: string;
-  used: boolean;
-  usedBy: string | null;
-  expiresAt: Date;
+  name: string;
+  address: string | null;
+  category: string | null;
+  imageUrl: string | null;
+  isPartner: boolean;
+  linked: boolean;
+}
+
+export type RedeemResult =
+  | { ok: true; shopId: string }
+  | { ok: false; reason: 'locked'; lockedUntil: Date }
+  | { ok: false; reason: 'invalid'; remaining: number }
+  | { ok: false; reason: 'expired' | 'used' | 'already_mine' | 'account_linked' | 'shop_taken' | 'owner_missing' };
+
+export interface RedeemPolicy {
+  maxFails: number;
+  lockMinutes: number;
 }
 
 export interface IPartnerCodeRepository {
-  findByCode(code: string): Promise<PartnerCode | null>;
-  markUsed(code: string, ownerId: string): Promise<void>;
-  create(code: string, shopId: string, expiresAt: Date): Promise<void>;
+  exists(code: string): Promise<boolean>;
+  findShop(shopId: string): Promise<ShopLinkState | null>;
+  /** 같은 샵의 미사용 코드를 폐기하고 새 코드를 저장한다. */
+  replaceForShop(code: string, shopId: string, expiresAt: Date): Promise<void>;
+  /** 실패 횟수 확인, 코드 검증, 샵 연결, 사용 처리를 한 트랜잭션으로 수행한다. */
+  redeem(ownerId: string, code: string, policy: RedeemPolicy): Promise<RedeemResult>;
 }

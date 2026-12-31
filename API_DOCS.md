@@ -266,7 +266,7 @@
 | `GET` | `/admin/owners` | Cookie | 사장님 계정 목록 |
 | `DELETE` | `/admin/owners/:ownerId/shop` | Cookie | 사장님-샵 연결 해제 |
 | `POST` | `/admin/partner-codes` | Cookie | 파트너 코드 발급 (shopId 기반) |
-| `POST` | `/admin/partner-codes/from-naver` | Cookie | 파트너 코드 발급 (네이버 플레이스) |
+| `GET` | `/admin/partner-codes/shop/:shopId` | Cookie | 코드 발급 전 파트너·연동 상태 확인 |
 | `GET` | `/admin/naver-place/:placeId` | Cookie | 네이버 플레이스 정보 조회 |
 | `GET` | `/admin/partner-shops` | Cookie | 파트너샵 연동 현황 |
 | `GET` | `/admin/shops` | Cookie | 전체 샵 목록 |

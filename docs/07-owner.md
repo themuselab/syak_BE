@@ -114,6 +114,11 @@
 | `PARTNER_CODE_EXPIRED` | 만료된 코드 (7일 경과) |
 | `PARTNER_CODE_USED` | 이미 사용된 코드 |
 | `SHOP_ALREADY_LINKED` | 이미 다른 샵이 연결된 계정 |
+| `SHOP_ALREADY_MINE` | 내 계정에 이미 연동된 매장의 코드 |
+| `SHOP_TAKEN` | 다른 사장님 계정에 이미 연동된 매장 |
+| `PARTNER_CODE_LOCKED` | 5회 실패로 10분 잠금 (429) |
+
+> 없는 코드를 넣으면 `PARTNER_CODE_INVALID`의 `details.remaining`에 남은 횟수가 온다. 5번째 실패부터는 `PARTNER_CODE_LOCKED`와 `details.lockedUntil`(ISO 시각)이 온다. 만료되거나 사용된 코드는 실패 횟수에 넣지 않는다.
 
 ---
 

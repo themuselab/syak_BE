@@ -4,6 +4,8 @@ import { IOwnerTokenService } from '../ports/IOwnerTokenService';
 import { OwnerToken } from '../domain/Owner';
 import { Errors } from '../../../shared/errors/AppError';
 
+const POLICY = { maxFails: 5, lockMinutes: 10 };
+
 export class LinkShopByCodeUseCase {
   constructor(
     private readonly ownerRepo: IOwnerRepository,
@@ -12,25 +14,25 @@ export class LinkShopByCodeUseCase {
   ) {}
 
   async execute(ownerId: string, code: string): Promise<{ token: OwnerToken; shopId: string }> {
-    const owner = await this.ownerRepo.findById(ownerId);
-    if (!owner) throw Errors.ownerNotFound();
-    if (owner.shopId) throw Errors.shopAlreadyLinked();
-
-    const upperCode = code.toUpperCase();
-    const partnerCode = await this.codeRepo.findByCode(upperCode);
-    if (!partnerCode) throw Errors.partnerCodeInvalid();
-    if (partnerCode.used) throw Errors.partnerCodeUsed();
-    if (partnerCode.expiresAt < new Date()) throw Errors.partnerCodeExpired();
-
-    await this.ownerRepo.linkShop(ownerId, partnerCode.shopId);
-    await this.codeRepo.markUsed(upperCode, ownerId);
+    const result = await this.codeRepo.redeem(ownerId, code.trim().toUpperCase(), POLICY);
+    if (!result.ok) {
+      switch (result.reason) {
+        case 'locked':         throw Errors.partnerCodeLocked({ lockedUntil: result.lockedUntil.toISOString() });
+        case 'invalid':        throw Errors.partnerCodeInvalid({ remaining: result.remaining });
+        case 'expired':        throw Errors.partnerCodeExpired();
+        case 'used':           throw Errors.partnerCodeUsed();
+        case 'already_mine':   throw Errors.shopAlreadyMine();
+        case 'account_linked': throw Errors.shopAlreadyLinked();
+        case 'shop_taken':     throw Errors.shopTaken();
+        case 'owner_missing':  throw Errors.ownerNotFound();
+      }
+    }
 
     // shopId 포함 토큰 재발급
     await this.ownerRepo.deleteAllRefreshTokens(ownerId);
-    const token = this.tokenService.issueTokens(ownerId, partnerCode.shopId);
-    const refreshExpiry = this.tokenService.getRefreshExpiry();
-    await this.ownerRepo.saveRefreshToken(ownerId, token.refreshToken, refreshExpiry);
+    const token = this.tokenService.issueTokens(ownerId, result.shopId);
+    await this.ownerRepo.saveRefreshToken(ownerId, token.refreshToken, this.tokenService.getRefreshExpiry());
 
-    return { token, shopId: partnerCode.shopId };
+    return { token, shopId: result.shopId };
   }
 }

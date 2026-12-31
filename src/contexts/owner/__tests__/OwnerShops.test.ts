@@ -139,6 +139,16 @@ describe('여러 매장', () => {
     await member('2').expect(403);
   });
 
+  it('샵을 지우면 연동도 끝나고 다른 매장은 그대로다', async () => {
+    const res = { status: jest.fn().mockReturnThis(), send: jest.fn() };
+    const next = jest.fn();
+    await new AdminController(pool).deleteShop({ params: { shopId: '2' } } as never, res as never, next);
+    expect(next).not.toHaveBeenCalled();
+    const { body } = await as(A, request(app).get('/shops')).expect(200);
+    expect(body.shops.map((s: { shopId: string }) => s.shopId)).toEqual(['1']);
+    await as(B, request(app).get('/slots')).expect(200, { sub: B, shopId: '3' });
+  });
+
   it('어드민 목록과 상세에 매장, 해제 이력, 코드 이력을 보여준다', async () => {
     await db.exec(`INSERT INTO partner_codes(code,shop_id,used,used_by,used_at,expires_at,email,mail_status)
       VALUES('SECRETAA','1',true,'${A}',now(),now(),'owner@example.com','sent')`);

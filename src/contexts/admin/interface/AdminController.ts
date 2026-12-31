@@ -803,7 +803,12 @@ export class AdminController {
   // ── 파트너샵 삭제 ────────────────────────────────────────────
   deleteShop = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      await this.rds.query(`DELETE FROM shops WHERE id = $1`, [req.params.shopId]);
+      // 연동도 함께 끝낸다. 남겨 두면 사장님 화면에 없는 매장이 보인다.
+      await this.rds.query(
+        `WITH gone AS (DELETE FROM shops WHERE id = $1 RETURNING id)
+         UPDATE owner_shops SET unlinked_at = now() WHERE shop_id IN (SELECT id FROM gone) AND unlinked_at IS NULL`,
+        [req.params.shopId],
+      );
       res.status(204).send();
     } catch (err) { next(err); }
   };

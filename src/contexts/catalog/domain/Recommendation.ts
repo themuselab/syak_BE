@@ -5,18 +5,35 @@ export const weights = {
 } as const;
 
 type Count = {shopId: string; count: number};
-export function responseScores(exposures: Count[], clicks: Count[]) {
+/**
+ * 샵별 사진 클릭률을 0~1 점수로 바꾼다(전체 평균이면 0.5).
+ * 노출이 적은 샵은 같은 업종의 평균으로 당긴다. 업종마다 클릭률이 몇 배씩 달라서, 전체 평균으로 당기면
+ * 기록이 적은 대부분의 샵이 업종과 관계없이 같은 점수가 된다.
+ */
+export function responseScores(exposures: Count[], clicks: Count[], categories: Map<string,string> = new Map()): Record<string,number> {
   const byShop = new Map(clicks.map(x => [x.shopId,x.count]));
   const samples = exposures.filter(x => /^\d+$/.test(x.shopId) && x.count > 0)
     .map(x => ({id:x.shopId,n:x.count,k:Math.min(x.count,byShop.get(x.shopId) || 0)}));
   const total = samples.reduce((a,x)=>a+x.n,0);
-  const prior = samples.reduce((a,x)=>a+x.k,0) / (total || 1);
-  if (!prior) return {};
-  // 50 prior impressions. An average shop scores 0.5, as does an unseen shop.
-  return Object.fromEntries(samples.map(({id,n,k})=>{
-    const ctr=(k+50*prior)/(n+50);
-    return [id,Number((ctr/(ctr+prior)).toFixed(5))];
-  }));
+  const mean = samples.reduce((a,x)=>a+x.k,0) / (total || 1);
+  if (!mean) return {};
+  const groups = new Map<string,{n:number;k:number}>();
+  for (const {id,n,k} of samples) {
+    const category = categories.get(id);
+    if (!category) continue;
+    const group = groups.get(category) ?? {n:0,k:0};
+    group.n+=n;group.k+=k;groups.set(category,group);
+  }
+  // 업종 평균에는 1,000회, 샵에는 50회 노출만큼의 기본값을 둔다.
+  const expected = (id: string) => {
+    const group = groups.get(categories.get(id) ?? '');
+    return group ? (group.k+1000*mean)/(group.n+1000) : mean;
+  };
+  const score = (ctr: number) => Number((ctr/(ctr+mean)).toFixed(5));
+  return Object.fromEntries([
+    ...[...categories.keys()].map(id => [id,score(expected(id))]),
+    ...samples.map(({id,n,k}) => [id,score((k+50*expected(id))/(n+50))]),
+  ]);
 }
 
 const districts: Record<string,string> = {

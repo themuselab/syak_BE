@@ -107,14 +107,19 @@ export async function ga4EventCount(eventName: string, days = 30): Promise<numbe
 }
 
 /** 이벤트를 shop_id별로 집계 (샵 상세조회/예약클릭 Top). 샵 이름은 호출측에서 매핑 */
-export async function ga4TopShops(eventName: string, days = 30, limit = 20): Promise<{ shopId: string; count: number }[]> {
+export async function ga4TopShops(eventName: string, days = 30, limit = 20, mobileOnly = false): Promise<{ shopId: string; count: number }[]> {
   const [res] = await client().runReport({
     property: property(),
     dateRanges: [{ startDate: `${days}daysAgo`, endDate: 'today' }],
     dimensions: [{ name: 'customEvent:shop_id' }],
     metrics: [{ name: 'eventCount' }],
     dimensionFilter: {
-      filter: { fieldName: 'eventName', stringFilter: { value: eventName } },
+      andGroup: {
+        expressions: [
+          { filter: { fieldName: 'eventName', stringFilter: { value: eventName } } },
+          ...(mobileOnly ? [{ filter: { fieldName: 'deviceCategory', stringFilter: { value: 'mobile' } } }] : []),
+        ],
+      },
     },
     orderBys: [{ metric: { metricName: 'eventCount' }, desc: true }],
     limit,

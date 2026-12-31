@@ -300,7 +300,7 @@ export function buildDependencies(): AppDependencies {
     reservation: reservationController,
     slotSync: slotSyncController,
     webCatalog: webCatalogController,
-    portfolio: new PortfolioService(new PgPortfolioRepository(rds, ga4TopShops), process.env.JWT_SECRET || '', process.env.S3_MARKETING_BUCKET || '', key => s3PresignGet(key, 300), cache,
+    portfolio: new PortfolioService(new PgPortfolioRepository(rds, (event, days, limit) => ga4TopShops(event, days, limit, true)), process.env.JWT_SECRET || '', process.env.S3_MARKETING_BUCKET || '', key => s3PresignGet(key, 300), cache,
       new PortfolioThumbnails(s3ThumbnailStore(process.env.S3_MARKETING_BUCKET || '')), (process.env.S3_PUBLIC_CDN_BASE_URL || '').replace(/\/+$/, '')),
     shopInternal: shopInternalController,
     businessPhotos: new BusinessPhotoController(rds),

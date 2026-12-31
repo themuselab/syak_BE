@@ -3,6 +3,7 @@ import { OwnerSocialLoginUseCase } from '../application/OwnerSocialLoginUseCase'
 import { LinkShopByCodeUseCase } from '../application/LinkShopByCodeUseCase';
 import { RefreshOwnerTokenUseCase } from '../application/RefreshOwnerTokenUseCase';
 import { SignOutOwnerUseCase } from '../application/SignOutOwnerUseCase';
+import { IOwnerRepository } from '../ports/IOwnerRepository';
 import { SocialProvider, OwnerToken } from '../domain/Owner';
 import { Errors } from '../../../shared/errors/AppError';
 import { getAdminSSE } from '../../admin/infrastructure/AdminSSEService';
@@ -17,6 +18,7 @@ export class OwnerAuthController {
     private readonly linkShop: LinkShopByCodeUseCase,
     private readonly refreshToken: RefreshOwnerTokenUseCase,
     private readonly signOut: SignOutOwnerUseCase,
+    private readonly ownerRepo: Pick<IOwnerRepository, 'touch'>,
   ) {}
 
   login = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
@@ -54,7 +56,7 @@ export class OwnerAuthController {
       const result = await this.linkShop.execute(req.owner!.sub, code);
       if(req.get('x-syak-member')!=='1')this.setCookies(res, result.token);
       void getAdminSSE()?.pushNow(); // 샵 연동 즉시 관리자 대시보드 갱신
-      res.json({ shopId: result.shopId });
+      res.json(result.shop);
     } catch (err) {
       next(err);
     }
@@ -82,8 +84,13 @@ export class OwnerAuthController {
     }
   };
 
-  me = async (req: Request, res: Response, _next: NextFunction): Promise<void> => {
-    res.json({ id: req.owner!.sub, shopId: req.owner!.shopId });
+  me = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      await this.ownerRepo.touch(req.owner!.sub);
+      res.json({ id: req.owner!.sub, shopId: req.owner!.shopId });
+    } catch (err) {
+      next(err);
+    }
   };
 
   private cookieBase(): CookieOptions {

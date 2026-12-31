@@ -48,6 +48,7 @@ export const Errors = {
   shopAlreadyLinked:      (d?: unknown) => new AppError(409, ErrorCode.SHOP_ALREADY_LINKED, d),
   partnerCodeLocked:      (d?: unknown) => new AppError(429, ErrorCode.PARTNER_CODE_LOCKED, d),
   shopAlreadyMine:        (d?: unknown) => new AppError(409, ErrorCode.SHOP_ALREADY_MINE, d),
+  shopNotMine:            (d?: unknown) => new AppError(403, ErrorCode.SHOP_NOT_MINE, d),
   shopTaken:              (d?: unknown) => new AppError(409, ErrorCode.SHOP_TAKEN, d),
   shopNotPartner:         (d?: unknown) => new AppError(409, ErrorCode.SHOP_NOT_PARTNER, d),
   slotForbidden:          (d?: unknown) => new AppError(403, ErrorCode.SLOT_FORBIDDEN, d),

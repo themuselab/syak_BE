@@ -3,6 +3,7 @@ import { OwnerAuthController } from './OwnerAuthController';
 import { OwnerSlotsController } from '../../owner-slots/interface/OwnerSlotsController';
 import { AnalyticsController } from '../../analytics/interface/AnalyticsController';
 import { OwnerDashboardController } from '../../owner-dashboard/interface/OwnerDashboardController';
+import { OwnerShopsController } from './OwnerShopsController';
 import { requireOwnerAuth, requireLinkedShop } from '../../../shared/middleware/owner-auth.middleware';
 
 export function ownerRouter(
@@ -10,6 +11,7 @@ export function ownerRouter(
   slots: OwnerSlotsController,
   analytics: AnalyticsController,
   dash: OwnerDashboardController,
+  shops: OwnerShopsController,
 ): Router {
   const router = Router();
 
@@ -20,6 +22,10 @@ export function ownerRouter(
   router.post('/auth/sign-out',          requireOwnerAuth, auth.logout);
   router.post('/auth/code',              requireOwnerAuth, auth.linkByCode);       // SO-002
   router.get('/auth/me',                 requireOwnerAuth, auth.me);
+
+  // ── 연동한 매장 ─────────────────────────────────────────────
+  router.get('/shops',                   requireOwnerAuth, shops.list);
+  router.post('/shops/:shopId/select',   requireOwnerAuth, shops.select);
 
   // ── 슬롯 관리 (샵 연결 필수) ─────────────────────────────────
   router.get('/slots',                   requireOwnerAuth, requireLinkedShop, slots.list);    // SO-005

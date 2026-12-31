@@ -6,6 +6,7 @@ import {
   createDecipheriv,
 } from 'crypto';
 import type { Pool } from 'pg';
+import { linkShop } from '../contexts/owner/infrastructure/ownerShops';
 import { requireOwnerAuth } from '../shared/middleware/owner-auth.middleware';
 import { requireAdminAuth } from '../shared/middleware/admin-auth.middleware';
 
@@ -105,7 +106,7 @@ export function partnerApplications(db: Pool) {
       const result = await db.query(
         `SELECT id,name,coalesce(detail->>'roadAddress',gu) AS address
       FROM shops s WHERE strpos(lower(name),lower($1))>0 AND NOT EXISTS
-      (SELECT 1 FROM owner_accounts o WHERE o.shop_id=s.id) ORDER BY name,id LIMIT 30`,
+      (SELECT 1 FROM owner_shops o WHERE o.shop_id=s.id AND o.unlinked_at IS NULL) ORDER BY name,id LIMIT 30`,
         [q],
       );
       return res.json(result.rows);
@@ -138,7 +139,7 @@ export function partnerApplications(db: Pool) {
       const result = await db.query(
         `INSERT INTO partner_applications(id,owner_id,shop_id,terms_version,payload)
       SELECT $1,o.id,s.id,$4,$5 FROM owner_accounts o JOIN shops s ON s.id=$3
-      WHERE o.id=$2 AND o.shop_id IS NULL AND NOT EXISTS(SELECT 1 FROM owner_accounts WHERE shop_id=s.id)`,
+      WHERE o.id=$2 AND NOT EXISTS(SELECT 1 FROM owner_shops l WHERE l.shop_id=s.id AND l.unlinked_at IS NULL)`,
         [
           id,
           req.owner!.sub,
@@ -204,22 +205,13 @@ export function partnerApplications(db: Pool) {
         if (
           !a ||
           (status === 'approved' &&
-            !(
-              await client.query(
-                'UPDATE owner_accounts SET shop_id=$1 WHERE id=$2 AND shop_id IS NULL',
-                [a.shop_id, a.owner_id],
-              )
-            ).rowCount)
+            (await linkShop(client, a.owner_id, a.shop_id, 'application')) !== 'linked')
         ) {
           await client.query('ROLLBACK');
           return res
             .status(409)
             .json({ message: '이미 처리되었거나 연결된 계정입니다.' });
         }
-        if (status === 'approved')
-          await client.query('UPDATE shops SET is_partner=true WHERE id=$1', [
-            a.shop_id,
-          ]);
         await client.query(
           `UPDATE partner_applications SET status=$1,reason=$2,reviewed_at=now(),
         payload=CASE WHEN $1='rejected' THEN NULL ELSE payload END WHERE id=$3`,

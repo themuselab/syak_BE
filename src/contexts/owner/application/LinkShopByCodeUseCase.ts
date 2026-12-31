@@ -13,7 +13,7 @@ export class LinkShopByCodeUseCase {
     private readonly tokenService: IOwnerTokenService,
   ) {}
 
-  async execute(ownerId: string, code: string): Promise<{ token: OwnerToken; shopId: string }> {
+  async execute(ownerId: string, code: string): Promise<{ token: OwnerToken; shop: { shopId: string; name: string; address: string | null } }> {
     const result = await this.codeRepo.redeem(ownerId, code.trim().toUpperCase(), POLICY);
     if (!result.ok) {
       switch (result.reason) {
@@ -21,8 +21,7 @@ export class LinkShopByCodeUseCase {
         case 'invalid':        throw Errors.partnerCodeInvalid({ remaining: result.remaining });
         case 'expired':        throw Errors.partnerCodeExpired();
         case 'used':           throw Errors.partnerCodeUsed();
-        case 'already_mine':   throw Errors.shopAlreadyMine();
-        case 'account_linked': throw Errors.shopAlreadyLinked();
+        case 'already_mine':   throw Errors.shopAlreadyMine({ shopId: result.shopId });
         case 'shop_taken':     throw Errors.shopTaken();
         case 'owner_missing':  throw Errors.ownerNotFound();
       }
@@ -33,6 +32,6 @@ export class LinkShopByCodeUseCase {
     const token = this.tokenService.issueTokens(ownerId, result.shopId);
     await this.ownerRepo.saveRefreshToken(ownerId, token.refreshToken, this.tokenService.getRefreshExpiry());
 
-    return { token, shopId: result.shopId };
+    return { token, shop: { shopId: result.shopId, name: result.name, address: result.address } };
   }
 }

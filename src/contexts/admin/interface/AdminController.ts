@@ -1,3 +1,4 @@
+import { unlinkShops } from '../../owner/infrastructure/ownerShops';
 import { Request, Response, NextFunction } from 'express';
 import crypto from 'crypto';
 import { Pool } from 'pg';
@@ -182,32 +183,69 @@ export class AdminController {
   };
 
   // ── 사장님 계정 목록 ──────────────────────────────────────────
-  listOwners = async (_req: Request, res: Response, next: NextFunction): Promise<void> => {
+  listOwners = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const { rows } = await this.rds.query(`
-        SELECT id, nickname, profile_image, shop_id, created_at
-        FROM owner_accounts ORDER BY created_at DESC LIMIT 200
-      `);
-      const shopIds = rows.map(o => o.shop_id).filter(Boolean) as string[];
-      const shopMap = await fetchShopMap(this.rds, shopIds, 'id, name, gu');
+        SELECT o.id, o.name, o.nickname, o.profile_image, o.shop_id, o.created_at, o.last_seen_at,
+               COALESCE(o.email, (SELECT c.email FROM partner_codes c
+                  WHERE c.used_by = o.id AND c.email IS NOT NULL ORDER BY c.used_at DESC LIMIT 1)) AS email,
+               COALESCE((SELECT json_agg(json_build_object('shopId', l.shop_id, 'name', s.name, 'gu', s.gu)
+                    ORDER BY (l.shop_id = o.shop_id) DESC, l.linked_at)
+                  FROM owner_shops l LEFT JOIN shops s ON s.id = l.shop_id
+                 WHERE l.owner_id = o.id AND l.unlinked_at IS NULL), '[]'::json) AS shops
+          FROM owner_accounts o
+         WHERE NOT $1::boolean OR NOT EXISTS (
+               SELECT 1 FROM owner_shops l WHERE l.owner_id = o.id AND l.unlinked_at IS NULL)
+         ORDER BY o.created_at DESC LIMIT 200
+      `, [req.query.unlinked === '1']);
       const owners = rows.map(o => ({
         id:           o.id,
+        name:         o.name ?? null,
         nickname:     o.nickname,
+        email:        o.email ?? null,
         profileImage: o.profile_image,
-        shopId:       o.shop_id ?? null,
-        shopName:     shopMap.get(o.shop_id)?.name ?? null,
-        shopGu:       shopMap.get(o.shop_id)?.gu ?? null,
+        shops:        o.shops,
+        // 이전 어드민 화면용: 대표 매장 하나
+        shopId:       o.shops[0]?.shopId ?? null,
+        shopName:     o.shops[0]?.name ?? null,
+        shopGu:       o.shops[0]?.gu ?? null,
         createdAt:    o.created_at,
+        lastSeenAt:   o.last_seen_at ?? null,
       }));
       res.json({ owners });
+    } catch (err) { next(err); }
+  };
+
+  /** 계정 상세: 연동·해제 이력과, 그 매장들에 발급한 코드 이력(코드 값은 내려주지 않는다) */
+  getOwner = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const [links, codes] = await Promise.all([
+        this.rds.query(
+          `SELECT l.id, l.shop_id AS "shopId", s.name, COALESCE(s.detail->>'roadAddress', s.gu) AS address,
+                  l.linked_via AS via, l.linked_at AS "linkedAt", l.unlinked_at AS "unlinkedAt"
+             FROM owner_shops l LEFT JOIN shops s ON s.id = l.shop_id
+            WHERE l.owner_id = $1 ORDER BY (l.unlinked_at IS NULL) DESC, l.linked_at DESC`,
+          [req.params.ownerId],
+        ),
+        this.rds.query(
+          `SELECT c.shop_id AS "shopId", c.email, c.mail_status AS mail, c.created_at AS "createdAt",
+                  c.used_at AS "usedAt", c.used_by = $1 AS "usedByOwner",
+                  CASE WHEN c.used THEN 'used' WHEN c.expires_at <= now() THEN 'expired' ELSE 'open' END AS status
+             FROM partner_codes c
+            WHERE c.shop_id IN (SELECT shop_id FROM owner_shops WHERE owner_id = $1)
+            ORDER BY c.created_at DESC LIMIT 100`,
+          [req.params.ownerId],
+        ),
+      ]);
+      res.json({ shops: links.rows, codes: codes.rows });
     } catch (err) { next(err); }
   };
 
   // ── 사장님 연동 해제 ──────────────────────────────────────────
   unlinkOwner = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      await this.rds.query(`WITH removed AS (UPDATE owner_accounts SET shop_id = NULL WHERE id = $1 RETURNING id)
-      UPDATE slots SET status='expired' WHERE owner_id IN (SELECT id FROM removed) AND source='owner' AND status IN ('waiting','notified')`, [req.params.ownerId]);
+      // 매장을 지정하지 않는 이전 주소는 연동한 매장을 모두 푼다.
+      await unlinkShops(this.rds, req.params.ownerId, req.params.shopId ?? null);
       void this.sse.pushNow();
       res.json({ ok: true });
     } catch (err) { next(err); }
@@ -341,7 +379,7 @@ export class AdminController {
       const { rows } = await this.rds.query(
         `SELECT s.id, s.name, s.gu, s.partner_synced_at, s.categories, s.detail->>'roadAddress' AS road, (s.lat IS NOT NULL) AS has_coord,
                 (SELECT jsonb_agg(m->>'name') FROM jsonb_array_elements(COALESCE(s.detail->'menus', '[]'::jsonb)) m) AS menus,
-                (SELECT COUNT(*) FROM owner_accounts o WHERE o.shop_id = s.id)::int AS owners,
+                (SELECT COUNT(*) FROM owner_shops o WHERE o.shop_id = s.id AND o.unlinked_at IS NULL)::int AS owners,
                 (SELECT COUNT(*) FROM slots sl WHERE sl.shop_id = s.id AND sl.source = 'owner'
                    AND sl.created_at > now() - interval '30 days')::int AS owner_slots_30d
            FROM shops s WHERE s.is_partner = true ORDER BY s.name`,
@@ -358,7 +396,7 @@ export class AdminController {
       const { rows: shops } = await this.rds.query(
         `SELECT id, name, gu, category, today_open, representative_image, partner_synced_at, pilot_coupon,
                 detail->>'phone' AS phone,
-                EXISTS (SELECT 1 FROM owner_accounts o WHERE o.shop_id = shops.id) AS linked
+                EXISTS (SELECT 1 FROM owner_shops o WHERE o.shop_id = shops.id AND o.unlinked_at IS NULL) AS linked
          FROM shops WHERE is_partner = true ORDER BY partner_synced_at DESC NULLS LAST`,
       );
 
@@ -793,12 +831,12 @@ export class AdminController {
     const [a, l, c] = await Promise.all([
       this.rds.query(
         `SELECT DISTINCT shop_id FROM (
-           SELECT shop_id FROM owner_accounts WHERE shop_id IS NOT NULL
+           SELECT shop_id FROM owner_shops WHERE unlinked_at IS NULL
            UNION SELECT shop_id FROM partner_codes
            UNION SELECT id FROM shops WHERE is_partner = true
          ) t`,
       ),
-      this.rds.query(`SELECT COUNT(*) AS c FROM owner_accounts WHERE shop_id IS NOT NULL`),
+      this.rds.query(`SELECT COUNT(*) AS c FROM owner_shops WHERE unlinked_at IS NULL`),
       this.rds.query(`SELECT COUNT(DISTINCT shop_id) AS c FROM partner_codes`),
     ]);
     return {
@@ -922,8 +960,8 @@ export class AdminController {
       num(`SELECT COUNT(*) FROM reservation_click_events WHERE clicked_at >= $1`, [since]),
       num(`SELECT COUNT(DISTINCT user_id) FROM reservation_click_events WHERE clicked_at >= $1`, [since]),
       // 활성 파트너 = 사장님 계정에 연결된 샵 중 최근 30일 사장님 슬롯을 1개 이상 올린 샵(기간 파라미터와 무관)
-      num(`SELECT COUNT(DISTINCT oa.shop_id) FROM owner_accounts oa
-            WHERE oa.shop_id IS NOT NULL
+      num(`SELECT COUNT(DISTINCT oa.shop_id) FROM owner_shops oa
+            WHERE oa.unlinked_at IS NULL
               AND EXISTS (SELECT 1 FROM slots s
                            WHERE s.shop_id = oa.shop_id AND s.source = 'owner'
                              AND s.created_at >= NOW() - INTERVAL '30 days')`),

@@ -55,7 +55,7 @@ async function start() {
  create table users(id uuid primary key,nickname text,profile_image text,status text default 'active');insert into users(id,nickname) values('${user}','샥 테스트');create table owner_accounts(id uuid primary key default gen_random_uuid(),shop_id text unique,nickname text,profile_image text,created_at timestamptz default now());
  create table user_social_accounts(user_id uuid,social_provider text,social_id text);create table owner_social_accounts(owner_id uuid,social_provider text,social_id text);
 
- alter table shops add lat float, add lng float, add review_count int;
+ alter table shops add lat float, add lng float, add review_count int, add partner_synced_at timestamptz;
  create function catalog_slot_is_fresh(text,text,timestamptz) returns boolean language sql as 'select $3 is not null';
  create table slots(id serial, verified_at timestamptz, shop_id text,date date,start_time time,end_time time,service_items text[],source text,owner_id uuid,status text,recipient_count int,reserved_amount int,reserved_customer text,created_at timestamptz default now());
  create table catalog_portfolio_images(shop_id text,post_code text,slide int,sha256 text,archived_at timestamptz,s3_bucket text,s3_key text,instagram_post_url text);
@@ -69,6 +69,7 @@ async function start() {
   await db.exec(
     fs.readFileSync(root + '/db/migration_partner_operations.sql', 'utf8'),
   );
+  await db.exec(fs.readFileSync(root + '/db/migration_owner_shops.sql', 'utf8'));
   const api = express(),
     test = dep('node_modules/supertest')(api);
   api.use(
@@ -184,10 +185,11 @@ async function start() {
     .expect(204);
   assert.equal(blobs.size, 0);
   assert.equal((await list()).length, 6);
-  await db.exec('update owner_accounts set shop_id=null');
+  await db.exec('update owner_shops set unlinked_at=now(); update owner_accounts set shop_id=null');
   await member(test.get(owner + 'services')).expect(400);
   // 사장님 웹에 같은 소셜 계정으로 가입하고 코드로 연동한 경우
   const web = (await db.query("INSERT INTO owner_accounts(shop_id) VALUES('123') RETURNING id")).rows[0].id;
+  await db.query("INSERT INTO owner_shops(owner_id,shop_id,linked_via) VALUES($1,'123','code')", [web]);
   await access().expect(200, { allowed: false });
   await db.query("INSERT INTO owner_social_accounts VALUES($1,'naver','n1')", [web]);
   await db.query("INSERT INTO user_social_accounts VALUES($1,'kakao','n1')", [user]);

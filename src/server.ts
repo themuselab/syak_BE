@@ -1,4 +1,5 @@
 import 'dotenv/config';
+import type { Server } from 'http';
 import express, { Express } from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
@@ -11,6 +12,7 @@ import { logger } from './shared/logger';
 import { closePool, getRdsPool } from './shared/lib/database';
 import { SLOT_ALERTS_MIGRATION_SQL } from './contexts/notification/infrastructure/slotAlertsMigration';
 import { PARTNER_CODE_MIGRATION_SQL } from './contexts/owner/infrastructure/partnerCodeMigration';
+import { ensureOwnerShops } from './contexts/owner/infrastructure/ownerShopsMigration';
 import { TRACKING_MIGRATION_SQL } from './shared/lib/trackingMigration';
 import { syncGaReports } from './contexts/admin/infrastructure/BigQueryReports';
 
@@ -99,9 +101,16 @@ if (require.main === module) {
     })
     .catch((err) => logger.error({ err }, 'tracking schema ensure failed'));
 
-  const server = app.listen(port, () => {
-    logger.info(`Syak backend running on port ${port} [${process.env.NODE_ENV ?? 'development'}]`);
-  });
+  // 사장님 API가 owner_shops를 읽으므로 표를 만든 뒤에 요청을 받는다. 실패해도 소비자 API는 연다.
+  let server: Server | undefined;
+  void ensureOwnerShops(getRdsPool())
+    .then(() => logger.info('owner_shops schema ensured'))
+    .catch((err) => logger.error({ err }, 'owner_shops migration failed'))
+    .finally(() => {
+      server = app.listen(port, () => {
+        logger.info(`Syak backend running on port ${port} [${process.env.NODE_ENV ?? 'development'}]`);
+      });
+    });
 
   if (process.env.GA4_SA_KEY && process.env.BIGQUERY_REPORTS_ENABLED === 'true') {
     const sync = () => syncGaReports(getRdsPool())
@@ -113,10 +122,12 @@ if (require.main === module) {
 
   const shutdown = async () => {
     logger.info('Shutting down...');
-    server.close(async () => {
+    const finish = async () => {
       await closePool();
       process.exit(0);
-    });
+    };
+    if (server) server.close(finish);
+    else await finish();
   };
 
   process.on('SIGTERM', shutdown);

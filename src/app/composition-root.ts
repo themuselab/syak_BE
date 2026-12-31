@@ -23,6 +23,8 @@ import { RefreshOwnerTokenUseCase } from '../contexts/owner/application/RefreshO
 import { SignOutOwnerUseCase } from '../contexts/owner/application/SignOutOwnerUseCase';
 import { GeneratePartnerCodeUseCase } from '../contexts/owner/application/GeneratePartnerCodeUseCase';
 import { OwnerAuthController } from '../contexts/owner/interface/OwnerAuthController';
+import { OwnerShopsController } from '../contexts/owner/interface/OwnerShopsController';
+import { PgOwnerShopRepository } from '../contexts/owner/infrastructure/ownerShops';
 import { OwnerInternalController } from '../contexts/owner/interface/OwnerInternalController';
 
 // Analytics
@@ -138,6 +140,7 @@ export interface Controllers {
   partnerApplications: ReturnType<typeof partnerApplications>;
   ownerAuth: OwnerAuthController;
   ownerInternal: OwnerInternalController;
+  ownerShops: OwnerShopsController;
   ownerSlots: OwnerSlotsController;
   ownerDashboard: OwnerDashboardController;
   analytics: AnalyticsController;
@@ -258,6 +261,7 @@ export function buildDependencies(): AppDependencies {
     new LinkShopByCodeUseCase(ownerRepo, partnerCodeRepo, ownerTokenService),
     new RefreshOwnerTokenUseCase(ownerRepo, ownerTokenService),
     new SignOutOwnerUseCase(ownerRepo),
+    ownerRepo,
   );
   const ownerInternalController = new OwnerInternalController(
     new GeneratePartnerCodeUseCase(partnerCodeRepo, new SesPartnerCodeMailer()),
@@ -314,6 +318,7 @@ export function buildDependencies(): AppDependencies {
     partnerApplications: partnerApplications(rds),
     ownerAuth: ownerAuthController,
     ownerInternal: ownerInternalController,
+    ownerShops: new OwnerShopsController(new PgOwnerShopRepository(rds)),
     ownerSlots: ownerSlotsController,
     ownerDashboard: ownerDashboardController,
     analytics: analyticsController,

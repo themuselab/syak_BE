@@ -80,13 +80,16 @@ export class PgOwnerDashboardRepository implements IOwnerDashboardRepository, IO
 
   async listNotifications(ownerId: string): Promise<{ items: OwnerNotif[]; unread: number }> {
     const { rows } = await this.pool.query(
-      `SELECT id, kind, title, body, read_at, created_at
-       FROM owner_notifications WHERE owner_id = $1 ORDER BY created_at DESC LIMIT 50`,
+      `SELECT n.id, n.shop_id, s.name AS shop_name, n.kind, n.title, n.body, n.read_at, n.created_at
+       FROM owner_notifications n LEFT JOIN shops s ON s.id = n.shop_id
+       WHERE n.owner_id = $1 ORDER BY n.created_at DESC LIMIT 50`,
       [ownerId],
     );
     const items: OwnerNotif[] = rows.map(r => ({
       id: r.id as string,
       kind: r.kind as OwnerNotif['kind'],
+      shopId: r.shop_id as string,
+      shopName: (r.shop_name as string) ?? null,
       title: r.title as string,
       body: r.body as string,
       readAt: r.read_at ? (r.read_at as Date).toISOString() : null,

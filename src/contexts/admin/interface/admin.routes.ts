@@ -28,6 +28,8 @@ export function adminRouter(admin: AdminController): Router {
 
   // 사장님 계정 관리
   router.get('/owners',                      admin.listOwners);            // AD-012
+  router.get('/owners/:ownerId',             admin.getOwner);
+  router.delete('/owners/:ownerId/shops/:shopId', admin.unlinkOwner);
   router.delete('/owners/:ownerId/shop',     admin.unlinkOwner);           // AD-011
 
   // 파트너 코드 발급

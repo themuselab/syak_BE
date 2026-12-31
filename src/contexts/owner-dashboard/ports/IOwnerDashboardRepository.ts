@@ -27,6 +27,8 @@ export interface OwnerProfile {
 export interface OwnerNotif {
   id: string;
   kind: 'dispatched' | 'reserved' | 'expired';
+  shopId: string;
+  shopName: string | null;
   title: string;
   body: string;
   readAt: string | null;

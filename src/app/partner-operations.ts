@@ -15,7 +15,7 @@ import {
   s3PresignGet,
 } from '../contexts/admin/infrastructure/S3Service';
 import { PUBLIC_SHOP_SQL } from '../shared/catalog-exclusions';
-import { findMemberOwner } from '../contexts/owner/infrastructure/memberOwner';
+import { findMemberOwner, linkShop } from '../contexts/owner/infrastructure/ownerShops';
 
 const handle =
   (fn: (req: Request, res: Response) => Promise<unknown>): RequestHandler =>
@@ -62,7 +62,7 @@ export function partnerOperations(db: Pool) {
       const { rows } = await db.query(
         `SELECT u.nickname,s.name,s.gu,o.shop_id AS linked
       FROM users u CROSS JOIN (SELECT * FROM shops WHERE ${PUBLIC_SHOP_SQL}) s
-      LEFT JOIN owner_accounts o ON o.consumer_id=u.id WHERE u.id=$1 AND u.status IS DISTINCT FROM 'banned' AND s.id=$2`,
+      LEFT JOIN owner_shops o ON o.shop_id=s.id AND o.unlinked_at IS NULL WHERE u.id=$1 AND u.status IS DISTINCT FROM 'banned' AND s.id=$2`,
         [user, shop],
       );
       return rows.length ? res.json(rows[0]) : missing(res);
@@ -73,19 +73,36 @@ export function partnerOperations(db: Pool) {
     handle(async (req, res) => {
       const { user, shop } = req.body;
       if (!uuid.test(user) || !/^\d{1,30}$/.test(shop)) return invalid(res);
-      const result = await db.query(
-        `WITH linked AS (
-     INSERT INTO owner_accounts(consumer_id,nickname,profile_image,shop_id)
-     SELECT u.id,u.nickname,u.profile_image,s.id FROM users u CROSS JOIN (SELECT * FROM shops WHERE ${PUBLIC_SHOP_SQL}) s WHERE u.id=$1 AND u.status IS DISTINCT FROM 'banned' AND s.id=$2
-     ON CONFLICT(consumer_id) DO UPDATE SET shop_id=excluded.shop_id WHERE owner_accounts.shop_id IS NULL RETURNING shop_id)
-     UPDATE shops SET is_partner=true FROM linked WHERE id=linked.shop_id`,
+      const { rows } = await db.query(
+        `SELECT 1 FROM users u CROSS JOIN (SELECT * FROM shops WHERE ${PUBLIC_SHOP_SQL}) s
+          WHERE u.id=$1 AND u.status IS DISTINCT FROM 'banned' AND s.id=$2`,
         [user, shop],
       );
-      return result.rowCount
-        ? res.sendStatus(204)
-        : res
-            .status(409)
-            .json({ message: '이미 연결된 계정이거나 대상이 없습니다.' });
+      if (!rows.length) return missing(res);
+      const client = await db.connect();
+      try {
+        await client.query('BEGIN');
+        // 같은 소셜 계정으로 사장님 웹에 가입했으면 새로 만들지 않고 그 계정에 매장을 더한다.
+        const owner = (await findMemberOwner(client, user)) ?? (
+          await client.query(
+            `INSERT INTO owner_accounts(consumer_id,nickname,profile_image)
+             SELECT id,nickname,profile_image FROM users WHERE id=$1 RETURNING id`,
+            [user],
+          )
+        ).rows[0];
+        const result = await linkShop(client, owner.id, shop, 'grant');
+        if (result !== 'linked') {
+          await client.query('ROLLBACK');
+          return res.status(409).json({ message: '이미 사장님 계정에 연결된 매장입니다.' });
+        }
+        await client.query('COMMIT');
+        return res.sendStatus(204);
+      } catch (err) {
+        await client.query('ROLLBACK');
+        throw err;
+      } finally {
+        client.release();
+      }
     }),
   );
   router.get(
@@ -248,8 +265,8 @@ export function partnerOperations(db: Pool) {
       )
         return invalid(res);
       const result = await db.query(
-        `UPDATE partner_photos p SET status=$1,reason=$2,reviewed_at=now() FROM owner_accounts o
-     WHERE p.id=$3 AND p.status='pending' AND o.id=p.owner_id AND o.shop_id=p.shop_id`,
+        `UPDATE partner_photos p SET status=$1,reason=$2,reviewed_at=now() FROM owner_shops o
+     WHERE p.id=$3 AND p.status='pending' AND o.owner_id=p.owner_id AND o.shop_id=p.shop_id AND o.unlinked_at IS NULL`,
         [status, status === 'rejected' ? reason.trim() : null, req.params.id],
       );
       return result.rowCount ? res.sendStatus(204) : missing(res);

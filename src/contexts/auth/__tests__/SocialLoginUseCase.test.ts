@@ -15,7 +15,7 @@ function makeRepo(overrides: Partial<IUserRepository> = {}): IUserRepository {
     findUserIdBySocial: jest.fn().mockResolvedValue(null),
     createUser: jest.fn().mockResolvedValue(mockUser),
     linkSocialAccount: jest.fn().mockResolvedValue(undefined),
-    updateProfile: jest.fn().mockResolvedValue(undefined),
+    syncSocialProfile: jest.fn().mockResolvedValue(undefined),
     updateStatus: jest.fn().mockResolvedValue(undefined),
     deleteById: jest.fn().mockResolvedValue(undefined),
     saveRefreshToken: jest.fn().mockResolvedValue(undefined),
@@ -73,8 +73,15 @@ describe('SocialLoginUseCase', () => {
   it('기존 유저 로그인 시 프로필을 업데이트한다', async () => {
     const repo = makeRepo({ findBySocial: jest.fn().mockResolvedValue(mockUser) });
     await new SocialLoginUseCase(repo, makeTokenService(), { kakao: makeProvider(), naver: makeProvider(), apple: makeProvider() }).execute('kakao', 'token');
-    expect(repo.updateProfile).toHaveBeenCalledWith('user-1', '민지', null);
+    expect(repo.syncSocialProfile).toHaveBeenCalledWith('user-1', '민지', null);
   });
+
+  it.each([['내가정한이름', '내가정한이름'], [null, '민지'], [' ', '민지']])(
+    '다시 로그인할 때 저장된 닉네임이 %p이면 %s을 돌려준다', async (saved, expected) => {
+      const result = await makeUseCase({ findBySocial: jest.fn().mockResolvedValue({ ...mockUser, nickname: saved }) })
+        .execute('kakao', 'token');
+      expect(result.user.nickname).toBe(expected);
+    });
 
   it('애플처럼 provider 닉네임이 없으면 앱이 넘긴 이름으로 닉네임을 채운다', async () => {
     const appleProvider: ISocialAuthProvider = {

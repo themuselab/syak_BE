@@ -7,7 +7,7 @@ function makeRepo(): IUserRepository {
     findUserIdBySocial: jest.fn(),
     createUser: jest.fn(),
     linkSocialAccount: jest.fn(),
-    updateProfile: jest.fn(),
+    syncSocialProfile: jest.fn(),
     updateStatus: jest.fn(),
     deleteById: jest.fn(),
     saveRefreshToken: jest.fn(),

@@ -57,10 +57,10 @@ export class PgUserRepository implements IUserRepository {
     );
   }
 
-  async updateProfile(userId: string, nickname: string | null, profileImage: string | null): Promise<void> {
+  async syncSocialProfile(userId: string, nickname: string | null, profileImage: string | null): Promise<void> {
     await this.pool.query(
       `UPDATE users SET
-         nickname = COALESCE($2, nickname),
+         nickname = COALESCE(NULLIF(trim(nickname), ''), $2),
          profile_image = COALESCE($3, profile_image)
        WHERE id = $1`,
       [userId, nickname, profileImage],

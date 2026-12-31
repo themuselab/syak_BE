@@ -28,7 +28,7 @@
 |---|---|---|
 | `id` | string | 유저 고유 ID (UUID) |
 | `linkedProviders` | string[] | 연결된 소셜 계정 목록 (`kakao` \| `naver` \| `apple`) |
-| `nickname` | string \| null | 닉네임 (소셜 프로필에서 가져옴) |
+| `nickname` | string \| null | 닉네임 (처음 가입할 때 소셜 프로필에서 가져오고, 이후 로그인에서는 비어 있을 때만 채움) |
 | `profileImage` | string \| null | 프로필 사진 URL |
 | `createdAt` | string | 가입 시각 (ISO 8601) |
 

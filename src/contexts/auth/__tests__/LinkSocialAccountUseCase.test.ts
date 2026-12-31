@@ -9,7 +9,7 @@ function makeRepo(overrides: Partial<IUserRepository> = {}): IUserRepository {
     findUserIdBySocial: jest.fn().mockResolvedValue(null),
     createUser: jest.fn(),
     linkSocialAccount: jest.fn().mockResolvedValue(undefined),
-    updateProfile: jest.fn().mockResolvedValue(undefined),
+    syncSocialProfile: jest.fn().mockResolvedValue(undefined),
     updateStatus: jest.fn().mockResolvedValue(undefined),
     deleteById: jest.fn(),
     saveRefreshToken: jest.fn(),

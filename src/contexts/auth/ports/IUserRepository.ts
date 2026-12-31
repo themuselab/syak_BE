@@ -15,7 +15,8 @@ export interface IUserRepository {
   linkSocialAccount(userId: string, provider: SocialProvider, socialId: string): Promise<void>;
 
   /** 프로필 업데이트 (소셜 로그인 시 최신 정보 반영) */
-  updateProfile(userId: string, nickname: string | null, profileImage: string | null): Promise<void>;
+  /** 소셜 로그인 때 호출. 닉네임은 비어 있을 때만 채우고, 사진은 값이 있으면 바꾼다 */
+  syncSocialProfile(userId: string, nickname: string | null, profileImage: string | null): Promise<void>;
 
   updateStatus(userId: string, status: 'active' | 'banned'): Promise<void>;
   deleteById(userId: string): Promise<void>;

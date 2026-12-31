@@ -52,3 +52,12 @@ export function optionalAuth(req: Request, _res: Response, next: NextFunction): 
   }
   next();
 }
+
+/** 유효한 access 쿠키가 있는지만 본다. 권한 확인에는 requireAuth를 쓴다. */
+export function hasSession(req: Request): boolean {
+  try {
+    return !!jwt.verify(req.cookies?.syak_access, process.env.JWT_SECRET!);
+  } catch {
+    return false;
+  }
+}

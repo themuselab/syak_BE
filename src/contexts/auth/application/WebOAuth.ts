@@ -36,3 +36,15 @@ export function finishOAuth(provider: SocialProvider, state: unknown, nonce: unk
     return safeReturn(payload.returnTo);
   } catch {throw Errors.socialLoginFailed({reason:'invalid_oauth_state'});}
 }
+
+/**
+ * 로그인을 마친 뒤 콜백 주소가 다시 열린 경우(뒤로 가기, 탭 복원)나 다른 브라우저로 돌아온 경우 되돌아갈 주소.
+ * 서명은 확인하고 만료와 nonce는 보지 않는다. 로그인 처리에는 쓰지 말고 이동에만 쓴다.
+ */
+export function returnToFromState(provider: SocialProvider, state: unknown, secret=process.env.JWT_SECRET): string | undefined {
+  try {
+    if(typeof state!=='string'||state.length>5000||!secret) return undefined;
+    const payload=jwt.verify(state,secret,{algorithms:['HS256'],audience:'consumer-web-oauth',ignoreExpiration:true}) as jwt.JwtPayload;
+    return payload.provider===provider?safeReturn(payload.returnTo):undefined;
+  } catch { return undefined; }
+}

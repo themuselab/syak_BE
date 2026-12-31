@@ -92,8 +92,8 @@ es.onerror = () => { /* 재연결은 브라우저가 자동 처리 */ };
 | DELETE | `/admin/shops/:shopId` | ✅ | 샵 삭제 |
 | GET | `/admin/users` | ✅ | 소비자 가입자 목록 |
 | PATCH | `/admin/users/:userId/status` | ✅ | 소비자 계정 정지/해제 |
-| GET | `/admin/inquiries` | ✅ | 도입 문의 목록 |
-| PATCH | `/admin/inquiries/:inquiryId` | ✅ | 도입 문의 승인/거절 |
+| GET | `/admin/inquiries?status=` | ✅ | 도입 문의 목록. `pending` 접수, `reviewing` 확인 중, `code_sent` 코드 발송, `linked` 연동 완료, `rejected` 반려. 기존 사장님이면 `ownerId`·`ownerName`·`ownerEmail`·`ownerShopCount` |
+| PATCH | `/admin/inquiries/:inquiryId` | ✅ | 상태 변경(`pending`·`reviewing`·`rejected`). `code_sent`는 `POST /admin/partner-codes`에 `inquiryId`를 넣으면 바뀌고, `linked`는 그 매장이 연동되면 자동으로 보인다 |
 | GET | `/admin/marketing/dates` | ✅ | 마케팅 스냅샷 보유 날짜 목록 |
 | GET | `/admin/marketing/trend` | ✅ | 마케팅 지표 추세 (카드 클릭 그래프용) |
 | GET | `/admin/marketing` | ✅ | 마케팅 스냅샷 (특정 날짜 / 없으면 최신) |

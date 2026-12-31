@@ -254,11 +254,24 @@ export class AdminController {
   // ── 파트너 코드 발급 ──────────────────────────────────────────
   createPartnerCode = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      const { shopId, email } = req.body as { shopId?: string; email?: unknown };
+      // inquiryId: 도입 문의에서 발급하면 그 문의를 '코드 발송'으로 바꾼다
+      const { shopId, email, inquiryId } = req.body as { shopId?: string; email?: unknown; inquiryId?: unknown };
       if (!shopId) return next(Errors.validation({ shopId: 'shopId가 필요합니다' }));
       if (email !== undefined && typeof email !== 'string')
         return next(Errors.validation({ email: '이메일 주소를 확인해 주세요' }));
+      if (inquiryId !== undefined) {
+        const found = typeof inquiryId === 'string' && /^[0-9a-f-]{36}$/i.test(inquiryId)
+          && (await this.rds.query('SELECT 1 FROM shop_inquiries WHERE id = $1', [inquiryId])).rows.length;
+        if (!found) return next(Errors.notFound({ inquiryId }));
+      }
       const code = await this.partnerCode.execute(shopId, email);
+      if (inquiryId) {
+        await this.rds.query(
+          `UPDATE shop_inquiries SET status = 'code_sent', shop_id = $2, email = NULLIF(trim($3), ''),
+             code_sent_at = now(), reviewed_at = now() WHERE id = $1`,
+          [inquiryId, shopId, email ?? null],
+        );
+      }
       void this.sse.pushNow();
       res.status(201).json(code);
     } catch (err) { next(err); }
@@ -731,12 +744,29 @@ export class AdminController {
   };
 
   // ── 샵 도입 문의 목록 ─────────────────────────────────────────
+  // 상태: pending 접수 → reviewing 확인 중 → code_sent 코드 발송 → linked 연동 완료, 또는 rejected 반려.
+  // linked는 저장하지 않고, 코드를 보낸 뒤 그 매장이 연동됐는지로 판단한다. 예전 approved는 확인 중으로 보여준다.
   listInquiries = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const status = (req.query.status as string) ?? 'pending';
       const { rows } = await this.rds.query(
-        `SELECT id, shop_name, contact, gu, category, note, status, created_at, reviewed_at
-         FROM shop_inquiries WHERE status = $1 ORDER BY created_at DESC LIMIT 100`,
+        `SELECT q.*, s.name AS linked_shop_name, o.id AS owner_id, COALESCE(o.name, o.nickname) AS owner_name, o.email AS owner_email,
+                (SELECT count(*)::int FROM owner_shops x WHERE x.owner_id = o.id AND x.unlinked_at IS NULL) AS owner_shop_count
+           FROM (SELECT i.id, i.shop_name, i.contact, i.gu, i.category, i.note, i.instagram, i.email, i.shop_id,
+                        i.created_at, i.reviewed_at, i.code_sent_at,
+                        CASE WHEN i.status = 'code_sent' AND EXISTS (
+                               SELECT 1 FROM owner_shops l WHERE l.shop_id = i.shop_id AND l.linked_at >= i.code_sent_at) THEN 'linked'
+                             WHEN i.status = 'approved' THEN 'reviewing' ELSE i.status END AS status
+                   FROM shop_inquiries i) q
+           LEFT JOIN shops s ON s.id = q.shop_id
+           LEFT JOIN LATERAL (
+             -- 이메일이 같거나, 같은 인스타그램으로 먼저 문의해 연동한 사장님
+             SELECT a.id, a.name, a.nickname, a.email FROM owner_accounts a
+              WHERE lower(a.email) = lower(q.email)
+                 OR EXISTS (SELECT 1 FROM shop_inquiries p JOIN owner_shops l ON l.shop_id = p.shop_id AND l.unlinked_at IS NULL
+                             WHERE l.owner_id = a.id AND p.instagram = q.instagram AND p.id <> q.id)
+              ORDER BY a.created_at LIMIT 1) o ON true
+          WHERE q.status = $1 ORDER BY q.created_at DESC LIMIT 100`,
         [status],
       );
       res.json({ inquiries: mapRows(rows) });
@@ -747,13 +777,14 @@ export class AdminController {
   updateInquiry = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const { status } = req.body as { status?: string };
-      if (status !== 'approved' && status !== 'rejected')
-        return next(Errors.validation({ status: 'approved 또는 rejected 값이 필요합니다' }));
+      if (!['pending', 'reviewing', 'approved', 'rejected'].includes(status ?? ''))
+        return next(Errors.validation({ status: 'pending, reviewing, rejected 중 하나가 필요합니다' }));
       const { rowCount } = await this.rds.query(
         `UPDATE shop_inquiries SET status = $2, reviewed_at = NOW() WHERE id = $1`,
         [req.params.inquiryId, status],
       );
       if (!rowCount) return next(Errors.notFound({ inquiryId: req.params.inquiryId }));
+      void this.sse.pushNow();
       res.json({ ok: true });
     } catch (err) { next(err); }
   };

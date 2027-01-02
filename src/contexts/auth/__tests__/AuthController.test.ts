@@ -113,6 +113,22 @@ describe('AuthController.logout', () => {
   });
 });
 
+describe('AuthController.webCallback 가입 여부 전달', () => {
+  const back = async (isNewUser: boolean) => {
+    const state = jwt.sign({ provider: 'naver', returnTo: 'https://www.themuselab.kr/?tab=my', nonce: 'n' }, process.env.JWT_SECRET!,
+      { audience: 'consumer-web-oauth', expiresIn: '10m' });
+    const { ctrl, socialLogin } = makeController();
+    (socialLogin as unknown as { executeCode: jest.Mock }).executeCode = jest.fn().mockResolvedValue({ ...mockLoginResult, isNewUser });
+    const res = { ...makeRes(), set: jest.fn(), redirect: jest.fn() } as unknown as Response;
+    await ctrl.webCallback(makeReq({ method: 'GET', params: { provider: 'naver' }, query: { code: 'c', state }, cookies: { syak_oauth_state: 'n' } }), res, makeNext());
+    return (res.redirect as jest.Mock).mock.calls[0];
+  };
+  it('신규 가입이면 signup=1을 붙이고 기존 회원이면 붙이지 않는다', async () => {
+    expect(await back(true)).toEqual([303, 'https://www.themuselab.kr/?tab=my&signup=1']);
+    expect(await back(false)).toEqual([303, 'https://www.themuselab.kr/?tab=my']);
+  });
+});
+
 describe('AuthController.webCallback 재진입', () => {
   const returnTo = 'https://www.themuselab.kr/?tab=my';
   const reopen = async (cookies: Record<string, string>) => {

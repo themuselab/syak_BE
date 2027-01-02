@@ -55,7 +55,9 @@ export class AuthController {
       const result=await this.socialLogin.executeCode(provider,data.code,callbackUrl(provider),data.state,name);
       this.setCookies(res,result.token);
       if(result.isNewUser) void getAdminSSE()?.pushNow();
-      res.redirect(303,returnTo);
+      // 웹은 응답 본문을 받지 못하므로 신규 가입 여부를 주소로 알린다(가입 완료 측정용).
+      if(result.isNewUser) {const target=new URL(returnTo);target.searchParams.set('signup','1');res.redirect(303,target.href);}
+      else res.redirect(303,returnTo);
     } catch(error) {
       const provider=req.params.provider as SocialProvider;
       if(!returnTo) {
